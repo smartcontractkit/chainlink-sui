@@ -16,6 +16,7 @@ public struct TestOwnerCap has key, store {
 // Non-zero package address used for the upgrade cap so `authorize_upgrade` does not hit the
 // Sui >= 1.73 `0x0` in-progress-upgrade sentinel (the mcms named address resolves to 0x0 in tests).
 const TEST_PACKAGE: address = @0xCCCC;
+const OTHER_PACKAGE: address = @0xBBBB;
 
 fun create_test_scenario(): Scenario {
     ts::begin(@0xA)
@@ -55,7 +56,12 @@ fun setup_registered_package_with_upgrade_cap(scenario: &mut Scenario) {
     );
 
     let upgrade_cap = package::test_publish(TEST_PACKAGE.to_id(), ctx);
-    mcms_deployer::test_register_upgrade_cap(&mut deployer_state, upgrade_cap, ctx);
+    mcms_deployer::test_register_upgrade_cap_with_original(
+        &mut deployer_state,
+        upgrade_cap,
+        mcms_registry::get_multisig_address(),
+        ctx,
+    );
 
     transfer::public_transfer(publisher, @0xA);
     ts::return_shared(deployer_state);
@@ -167,6 +173,35 @@ fun test_release_upgrade_cap_current_wrong_address_fails() {
             &mut deployer_state,
             &registry,
             @0xDEAD,
+            MCMS_DEPLOYER_TEST {},
+        );
+
+        transfer::public_transfer(upgrade_cap, @0xA);
+        ts::return_shared(deployer_state);
+        ts::return_shared(registry);
+    };
+
+    ts::end(scenario);
+}
+
+#[test]
+#[expected_failure(abort_code = mcms::mcms_deployer::EUpgradeCapNotOwnedByProof)]
+fun test_release_upgrade_cap_current_other_package_fails() {
+    let mut scenario = create_test_scenario();
+    setup_registered_package_with_upgrade_cap(&mut scenario);
+
+    {
+        ts::next_tx(&mut scenario, @0xA);
+        let mut deployer_state = ts::take_shared<DeployerState>(&scenario);
+        let registry = ts::take_shared<Registry>(&scenario);
+
+        let other_cap = package::test_publish(OTHER_PACKAGE.to_id(), ts::ctx(&mut scenario));
+        mcms_deployer::test_register_upgrade_cap(&mut deployer_state, other_cap, ts::ctx(&mut scenario));
+
+        let upgrade_cap = mcms_deployer::release_upgrade_cap_current(
+            &mut deployer_state,
+            &registry,
+            OTHER_PACKAGE,
             MCMS_DEPLOYER_TEST {},
         );
 

@@ -4,6 +4,7 @@ use mcms::mcms_account::OwnerCap;
 use mcms::mcms_registry::{Self, Registry};
 use std::type_name;
 use sui::address;
+use sui::dynamic_field as df;
 use sui::event;
 use sui::package::{Self, UpgradeCap, UpgradeTicket, UpgradeReceipt};
 use sui::table::{Self, Table};
@@ -38,6 +39,7 @@ public struct UpgradeReceiptCommitted has copy, drop {
 
 const EPackageAddressNotRegistered: u64 = 1;
 const EWrongProofType: u64 = 2;
+const EUpgradeCapNotOwnedByProof: u64 = 3;
 
 public struct MCMS_DEPLOYER has drop {}
 
@@ -69,6 +71,7 @@ public fun register_upgrade_cap(
     let version = upgrade_cap.version();
     let policy = upgrade_cap.policy();
 
+    df::add(&mut state.id, object::id(&upgrade_cap), package_address);
     state.cap_to_package.add(object::id(&upgrade_cap), package_address);
     state.upgrade_caps.add(package_address, upgrade_cap);
 
@@ -156,6 +159,7 @@ public fun release_upgrade_cap<T: drop>(
 
     let upgrade_cap = state.upgrade_caps.remove(package_address);
     state.cap_to_package.remove(object::id(&upgrade_cap));
+    df::remove_opt<ID, address>(&mut state.id, object::id(&upgrade_cap));
 
     upgrade_cap
 }
@@ -194,6 +198,13 @@ public fun release_upgrade_cap_current<T: drop>(
 
     assert!(state.upgrade_caps.contains(package_address), EPackageAddressNotRegistered);
 
+    let original_package_address = address::from_ascii_bytes(&proof_account_address.into_bytes());
+    let cap_id = object::id(state.upgrade_caps.borrow(package_address));
+    assert!(
+        df::remove_opt<ID, address>(&mut state.id, cap_id) == option::some(original_package_address),
+        EUpgradeCapNotOwnedByProof,
+    );
+
     let upgrade_cap = state.upgrade_caps.remove(package_address);
     state.cap_to_package.remove(object::id(&upgrade_cap));
 
@@ -222,6 +233,7 @@ public fun test_register_upgrade_cap_for_package(
     let version = upgrade_cap.version();
     let policy = upgrade_cap.policy();
 
+    df::add(&mut state.id, object::id(&upgrade_cap), package_address);
     state.cap_to_package.add(object::id(&upgrade_cap), package_address);
     state.upgrade_caps.add(package_address, upgrade_cap);
 

@@ -308,7 +308,12 @@ fun test_release_upgrade_cap_current_after_upgrade() {
     let mut deployer_state = ts::take_shared<DeployerState>(&scenario);
     let upgrade_cap = package::test_publish(TEST_PACKAGE.to_id(), ts::ctx(&mut scenario));
     let old_package_address = upgrade_cap.package().to_address();
-    mcms_deployer::test_register_upgrade_cap(&mut deployer_state, upgrade_cap, ts::ctx(&mut scenario));
+    mcms_deployer::test_register_upgrade_cap_with_original(
+        &mut deployer_state,
+        upgrade_cap,
+        @ccip,
+        ts::ctx(&mut scenario),
+    );
     ts::return_shared(deployer_state);
 
     // Perform one upgrade so the cap is re-keyed to the CURRENT address.
@@ -358,5 +363,36 @@ fun test_release_upgrade_cap_current_after_upgrade() {
         ts::return_shared(registry);
     };
 
+    ts::end(scenario);
+}
+
+#[test]
+#[expected_failure(abort_code = mcms::mcms_deployer::EUpgradeCapNotOwnedByProof)]
+fun test_release_upgrade_cap_current_other_package_fails() {
+    let mut scenario = ts::begin(ADMIN);
+
+    init_mcms_and_ccip(ts::ctx(&mut scenario));
+    transfer_ownership_to_mcms(&mut scenario);
+
+    ts::next_tx(&mut scenario, PACKAGE_OWNER);
+    let mut deployer_state = ts::take_shared<DeployerState>(&scenario);
+    let upgrade_cap = package::test_publish(TEST_PACKAGE.to_id(), ts::ctx(&mut scenario));
+    mcms_deployer::test_register_upgrade_cap(&mut deployer_state, upgrade_cap, ts::ctx(&mut scenario));
+    ts::return_shared(deployer_state);
+
+    ts::next_tx(&mut scenario, ADMIN);
+    let mut deployer_state = ts::take_shared<DeployerState>(&scenario);
+    let registry = ts::take_shared<Registry>(&scenario);
+
+    let released_cap = mcms_deployer::release_upgrade_cap_current(
+        &mut deployer_state,
+        &registry,
+        TEST_PACKAGE,
+        state_object::test_create_mcms_callback(),
+    );
+
+    transfer::public_transfer(released_cap, ADMIN);
+    ts::return_shared(deployer_state);
+    ts::return_shared(registry);
     ts::end(scenario);
 }
