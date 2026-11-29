@@ -249,3 +249,15 @@ public fun test_register_upgrade_cap_for_package(
 public fun test_init(ctx: &mut TxContext) {
     init(MCMS_DEPLOYER {}, ctx);
 }
+
+#[test_only]
+public fun test_register_upgrade_cap_with_original(
+    state: &mut DeployerState,
+    upgrade_cap: UpgradeCap,
+    original_package_address: address,
+) {
+    let package_address = upgrade_cap.package().to_address();
+    df::add(&mut state.id, object::id(&upgrade_cap), original_package_address);
+    state.cap_to_package.add(object::id(&upgrade_cap), package_address);
+    state.upgrade_caps.add(package_address, upgrade_cap);
+}
