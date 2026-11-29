@@ -163,3 +163,55 @@ fun test_release_upgrade_cap_current_other_package_fails() {
 
     ts::end(scenario);
 }
+
+#[test]
+fun test_release_upgrade_cap_then_register_again() {
+    let mut scenario = create_test_scenario();
+
+    {
+        let ctx = ts::ctx(&mut scenario);
+        mcms_registry::test_init(ctx);
+        mcms_deployer::test_init(ctx);
+    };
+
+    {
+        ts::next_tx(&mut scenario, @0xA);
+        let mut deployer_state = ts::take_shared<DeployerState>(&scenario);
+        let mut registry = ts::take_shared<Registry>(&scenario);
+        let ctx = ts::ctx(&mut scenario);
+
+        let publisher = package::test_claim(MCMS_DEPLOYER_TEST {}, ctx);
+        let publisher_wrapper = mcms_registry::create_publisher_wrapper(
+            &publisher,
+            MCMS_DEPLOYER_TEST {},
+        );
+        mcms_registry::register_entrypoint<MCMS_DEPLOYER_TEST, TestOwnerCap>(
+            &mut registry,
+            publisher_wrapper,
+            MCMS_DEPLOYER_TEST {},
+            TestOwnerCap { id: object::new(ctx) },
+            vector[b"mcms_deployer_test"],
+            ctx,
+        );
+
+        let upgrade_cap = generate_upgrade_cap(ctx);
+        mcms_deployer::register_upgrade_cap(&mut deployer_state, &registry, upgrade_cap, ctx);
+
+        let upgrade_cap = mcms_deployer::release_upgrade_cap(
+            &mut deployer_state,
+            &registry,
+            MCMS_DEPLOYER_TEST {},
+        );
+        mcms_deployer::register_upgrade_cap(&mut deployer_state, &registry, upgrade_cap, ctx);
+
+        assert!(
+            mcms_deployer::has_upgrade_cap(&deployer_state, mcms_registry::get_multisig_address()),
+        );
+
+        transfer::public_transfer(publisher, @0xA);
+        ts::return_shared(deployer_state);
+        ts::return_shared(registry);
+    };
+
+    ts::end(scenario);
+}
