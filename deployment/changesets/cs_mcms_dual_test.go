@@ -6,6 +6,7 @@ import (
 	cselectors "github.com/smartcontractkit/chain-selectors"
 	"github.com/smartcontractkit/chainlink-deployments-framework/chain"
 	"github.com/smartcontractkit/chainlink-deployments-framework/chain/sui"
+	fdatastore "github.com/smartcontractkit/chainlink-deployments-framework/datastore"
 	cldf "github.com/smartcontractkit/chainlink-deployments-framework/deployment"
 	"github.com/smartcontractkit/mcms/types"
 	"github.com/stretchr/testify/require"
@@ -15,10 +16,10 @@ import (
 	"github.com/smartcontractkit/chainlink-sui/deployment/utils"
 )
 
-func dualMCMSEnv(t *testing.T, ab cldf.AddressBook, selector uint64) cldf.Environment {
+func dualMCMSEnv(t *testing.T, ds fdatastore.DataStore, selector uint64) cldf.Environment {
 	t.Helper()
 	return cldf.Environment{
-		ExistingAddresses: ab,
+		DataStore: ds,
 		BlockChains: chain.NewBlockChains(map[uint64]chain.BlockChain{
 			selector: sui.Chain{},
 		}),
@@ -29,8 +30,8 @@ func TestDeployMCMS_VerifyPreconditions_RejectsDuplicateInstance(t *testing.T) {
 	t.Parallel()
 
 	selector := cselectors.SUI_TESTNET.Selector
-	ab := cldf.NewMemoryAddressBook()
-	require.NoError(t, deployment.StoreMCMSInAddressBook(ab, selector, mcmsops.DeployMCMSSeqOutput{
+	ds := fdatastore.NewMemoryDataStore()
+	require.NoError(t, deployment.StoreMCMSInAddressBook(cldf.NewMemoryAddressBook(), ds.Addresses(), selector, mcmsops.DeployMCMSSeqOutput{
 		PackageId: "0xslow_pkg",
 		Objects: mcmsops.DeployMCMSObjects{
 			McmsMultisigStateObjectId:   "0xslow_state",
@@ -43,9 +44,9 @@ func TestDeployMCMS_VerifyPreconditions_RejectsDuplicateInstance(t *testing.T) {
 	}, deployment.MCMSInstanceSlow))
 
 	cs := DeployMCMS{}
-	err := cs.VerifyPreconditions(dualMCMSEnv(t, ab, selector), DeployMCMSConfig{
-		DeployMCMSSeqInput: mcmsops.DeployMCMSSeqInput{ChainSelector: selector},
-		IsFastCurse:        false,
+	err := cs.VerifyPreconditions(dualMCMSEnv(t, ds.Seal(), selector), DeployMCMSConfig{
+		ChainSelector: selector,
+		IsFastCurse:   false,
 	})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "slow MCMS is already recorded")
@@ -55,8 +56,8 @@ func TestDeployMCMS_VerifyPreconditions_RejectsDuplicateFastInstance(t *testing.
 	t.Parallel()
 
 	selector := cselectors.SUI_TESTNET.Selector
-	ab := cldf.NewMemoryAddressBook()
-	require.NoError(t, deployment.StoreMCMSInAddressBook(ab, selector, mcmsops.DeployMCMSSeqOutput{
+	ds := fdatastore.NewMemoryDataStore()
+	require.NoError(t, deployment.StoreMCMSInAddressBook(cldf.NewMemoryAddressBook(), ds.Addresses(), selector, mcmsops.DeployMCMSSeqOutput{
 		PackageId: "0xfast_pkg",
 		Objects: mcmsops.DeployMCMSObjects{
 			McmsMultisigStateObjectId:   "0xfast_state",
@@ -69,9 +70,9 @@ func TestDeployMCMS_VerifyPreconditions_RejectsDuplicateFastInstance(t *testing.
 	}, deployment.MCMSInstanceFastCurse))
 
 	cs := DeployMCMS{}
-	err := cs.VerifyPreconditions(dualMCMSEnv(t, ab, selector), DeployMCMSConfig{
-		DeployMCMSSeqInput: mcmsops.DeployMCMSSeqInput{ChainSelector: selector},
-		IsFastCurse:        true,
+	err := cs.VerifyPreconditions(dualMCMSEnv(t, ds.Seal(), selector), DeployMCMSConfig{
+		ChainSelector: selector,
+		IsFastCurse:   true,
 	})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "fastcurse MCMS is already recorded")
@@ -81,8 +82,8 @@ func TestDeployMCMS_VerifyPreconditions_AllowsFastWhenOnlySlowExists(t *testing.
 	t.Parallel()
 
 	selector := cselectors.SUI_TESTNET.Selector
-	ab := cldf.NewMemoryAddressBook()
-	require.NoError(t, deployment.StoreMCMSInAddressBook(ab, selector, mcmsops.DeployMCMSSeqOutput{
+	ds := fdatastore.NewMemoryDataStore()
+	require.NoError(t, deployment.StoreMCMSInAddressBook(cldf.NewMemoryAddressBook(), ds.Addresses(), selector, mcmsops.DeployMCMSSeqOutput{
 		PackageId: "0xslow_pkg",
 		Objects: mcmsops.DeployMCMSObjects{
 			McmsMultisigStateObjectId:   "0xslow_state",
@@ -95,9 +96,9 @@ func TestDeployMCMS_VerifyPreconditions_AllowsFastWhenOnlySlowExists(t *testing.
 	}, deployment.MCMSInstanceSlow))
 
 	cs := DeployMCMS{}
-	err := cs.VerifyPreconditions(dualMCMSEnv(t, ab, selector), DeployMCMSConfig{
-		DeployMCMSSeqInput: mcmsops.DeployMCMSSeqInput{ChainSelector: selector},
-		IsFastCurse:        true,
+	err := cs.VerifyPreconditions(dualMCMSEnv(t, ds.Seal(), selector), DeployMCMSConfig{
+		ChainSelector: selector,
+		IsFastCurse:   true,
 	})
 	require.NoError(t, err)
 }
@@ -106,8 +107,8 @@ func TestRegisterCurserCap_VerifyPreconditions_RequiresBothMCMSInstances(t *test
 	t.Parallel()
 
 	selector := cselectors.SUI_TESTNET.Selector
-	ab := cldf.NewMemoryAddressBook()
-	require.NoError(t, deployment.StoreMCMSInAddressBook(ab, selector, mcmsops.DeployMCMSSeqOutput{
+	ds := fdatastore.NewMemoryDataStore()
+	require.NoError(t, deployment.StoreMCMSInAddressBook(cldf.NewMemoryAddressBook(), ds.Addresses(), selector, mcmsops.DeployMCMSSeqOutput{
 		PackageId: "0xslow_pkg",
 		Objects: mcmsops.DeployMCMSObjects{
 			McmsMultisigStateObjectId:   "0xslow_state",
@@ -125,11 +126,11 @@ func TestRegisterCurserCap_VerifyPreconditions_RequiresBothMCMSInstances(t *test
 		TimelockConfig:   &utils.TimelockConfig{MCMSAction: types.TimelockActionBypass},
 	}
 
-	err := cs.VerifyPreconditions(dualMCMSEnv(t, ab, selector), cfg)
+	err := cs.VerifyPreconditions(dualMCMSEnv(t, ds.Seal(), selector), cfg)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "fastcurse MCMS must be deployed")
 
-	require.NoError(t, deployment.StoreMCMSInAddressBook(ab, selector, mcmsops.DeployMCMSSeqOutput{
+	require.NoError(t, deployment.StoreMCMSInAddressBook(cldf.NewMemoryAddressBook(), ds.Addresses(), selector, mcmsops.DeployMCMSSeqOutput{
 		PackageId: "0xfast_pkg",
 		Objects: mcmsops.DeployMCMSObjects{
 			McmsMultisigStateObjectId:   "0xfast_state",
@@ -141,5 +142,5 @@ func TestRegisterCurserCap_VerifyPreconditions_RequiresBothMCMSInstances(t *test
 		},
 	}, deployment.MCMSInstanceFastCurse))
 
-	require.NoError(t, cs.VerifyPreconditions(dualMCMSEnv(t, ab, selector), cfg))
+	require.NoError(t, cs.VerifyPreconditions(dualMCMSEnv(t, ds.Seal(), selector), cfg))
 }

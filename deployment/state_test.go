@@ -3,12 +3,14 @@ package deployment
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/smartcontractkit/chainlink-deployments-framework/chain"
 	"github.com/smartcontractkit/chainlink-deployments-framework/chain/sui"
+	fdatastore "github.com/smartcontractkit/chainlink-deployments-framework/datastore"
 	cldf "github.com/smartcontractkit/chainlink-deployments-framework/deployment"
 	"github.com/stretchr/testify/require"
 )
@@ -24,8 +26,8 @@ func TestLoadOnchainStatesui(t *testing.T) {
 		{
 			name: "load sui state successfully",
 			env: cldf.Environment{
-				Name:              "test",
-				ExistingAddresses: loadTestAddressBook(t),
+				Name:      "test",
+				DataStore: loadTestDatastore(t),
 				BlockChains: chain.NewBlockChains(
 					map[uint64]chain.BlockChain{
 						9762610643973837292: sui.Chain{},
@@ -57,7 +59,9 @@ func TestLoadOnchainStatesui(t *testing.T) {
 	}
 }
 
-func loadTestAddressBook(t *testing.T) cldf.AddressBook {
+// loadTestDatastore converts the legacy fixture to datastore refs. Addresses are used as
+// test-only qualifiers so refs with the same type/version remain distinct.
+func loadTestDatastore(t *testing.T) fdatastore.DataStore {
 	filePath := "testdata/addresses.json"
 	b, err := os.ReadFile(filePath)
 	require.NoError(t, err, "failed to read test address book file")
@@ -66,7 +70,26 @@ func loadTestAddressBook(t *testing.T) cldf.AddressBook {
 	err = json.Unmarshal(b, &addrsByChain)
 	require.NoError(t, err, "failed to unmarshal JSON")
 
-	return cldf.NewMemoryAddressBookFromMap(addrsByChain)
+	ds := fdatastore.NewMemoryDataStore()
+	for chainSelector, addrs := range addrsByChain {
+		for addr, tv := range addrs {
+			version := tv.Version
+			labels := tv.Labels.List()
+			qualifier := ""
+			if len(labels) > 0 {
+				qualifier = strings.Join(labels, ",") + "-" + addr
+			}
+			require.NoError(t, ds.Addresses().Upsert(fdatastore.AddressRef{
+				ChainSelector: chainSelector,
+				Address:       addr,
+				Type:          fdatastore.ContractType(tv.Type),
+				Version:       &version,
+				Qualifier:     qualifier,
+				Labels:        fdatastore.NewLabelSet(labels...),
+			}))
+		}
+	}
+	return ds.Seal()
 }
 
 func getExpectedSuiChainState() CCIPChainState {
@@ -83,6 +106,7 @@ func getExpectedSuiChainState() CCIPChainState {
 		CCIPUpgradeCapObjectId:      "0x99aef4fefc921681d57823e479fc424f43457ef9ebdf6cf1cbd91379c27ef19c",
 		CCIPRouterAddress:           "0xed4613bd35004954c07150c3e9b10230f5e23e3058bc2ca0e3e676cb43eb4dc1",
 		CCIPRouterStateObjectID:     "0xbb2486d233b0d358f82fb8c4c5c75881e65069ea8ebe5ab692a636c9e0eff7cd",
+		CCIPRouterOwnerCapObjectId:  "0xb000000000000000000000000000000000000000000000000000000000000001",
 		FeeQuoterCapId:              "0xceac727ef0d9a8494323478ece8b883877d9178a573e1678565e5195eac878e8",
 		OnRampAddress:               "0xf87c6010be571a304f0d860857204bc66f037842156f0f6c9d80be265fd83752",
 		OnRampStateObjectId:         "0x75ec1e10b4302f7c69476eb196c88a0aa43a4d509bbbe5cc1feb213e4b6dd58b",
@@ -120,7 +144,7 @@ func getExpectedSuiChainState() CCIPChainState {
 		ManagedTokenFaucets: map[string]ManagedTokenFaucetState{
 			"LINK": {
 				PackageID:          "0x52f33e4724128431084e207406304383c05660042000016240438147268f1851",
-				StateObjectId:      "0x52f33e4724128431084e207406304383c05660042000016240438147268f184f",
+				StateObjectID:      "0x52f33e4724128431084e207406304383c05660042000016240438147268f184f",
 				UpgradeCapObjectId: "0x52f33e4724128431084e207406304383c05660042000016240438147268f1850",
 			},
 		},
@@ -152,4 +176,35 @@ func getExpectedSuiChainState() CCIPChainState {
 			},
 		},
 	}
+}
+
+// LabelSet.List returns labels sorted, so the symbol is the first label that is not a
+// coinType= annotation — including when the annotation would sort ahead of the symbol.
+func TestGetTokenSymbol_skipsCoinTypeAnnotations(t *testing.T) {
+	t.Parallel()
+
+	tv := cldf.NewTypeAndVersion(SuiManagedTokenType, Version1_0_0)
+	tv.AddLabel("usdc-test") // lowercase: sorts after the coinType= annotation
+	tv.AddLabel("coinType=managed_token::MANAGED_TOKEN")
+
+	symbol, err := getTokenSymbol(tv)
+	require.NoError(t, err)
+	require.Equal(t, "usdc-test", symbol)
+
+	// No usable symbol label: a loud error, not a coinType= annotation returned as "symbol".
+	tvNoSymbol := cldf.NewTypeAndVersion(SuiManagedTokenType, Version1_0_0)
+	tvNoSymbol.Labels.Add("coinType=managed_token::MANAGED_TOKEN")
+	_, err = getTokenSymbol(tvNoSymbol)
+	require.ErrorContains(t, err, "no token symbol label")
+
+	// No labels at all.
+	_, err = getTokenSymbol(cldf.NewTypeAndVersion(SuiManagedTokenType, Version1_0_0))
+	require.ErrorContains(t, err, "no token symbol label")
+
+	// Multiple non-annotation labels are ambiguous and must not be resolved by label order.
+	tvAmbiguous := cldf.NewTypeAndVersion(SuiManagedTokenType, Version1_0_0)
+	tvAmbiguous.AddLabel("BnM")
+	tvAmbiguous.AddLabel("LnR")
+	_, err = getTokenSymbol(tvAmbiguous)
+	require.ErrorContains(t, err, "multiple token symbol labels")
 }

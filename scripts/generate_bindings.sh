@@ -54,6 +54,9 @@ go run bindgen/main.go --moveConfig ./contracts/ccip/ccip_router --input ./contr
 # CCIP BnM Token
 go run bindgen/main.go --moveConfig ./contracts/ccip/ccip_burn_mint_token --input ./contracts/ccip/ccip_burn_mint_token/sources/ccip_burn_mint_token.move --output ./bindings/generated/ccip/ccip_burn_mint_token/ccip_burn_mint_token
 
+# CCIP LnR Token
+go run bindgen/main.go --moveConfig ./contracts/ccip/ccip_lock_release_token --input ./contracts/ccip/ccip_lock_release_token/sources/ccip_lock_release_token.move --output ./bindings/generated/ccip/ccip_lock_release_token/ccip_lock_release_token
+
 # LINK TOKEN
 go run bindgen/main.go --moveConfig ./contracts/link --input ./contracts/link/sources/link.move --output ./bindings/generated/link/link
 
@@ -65,6 +68,12 @@ go run bindgen/main.go --moveConfig ./contracts/mcms/mcms --input ./contracts/mc
 
 # CCIP - Dummy Receiver
 go run bindgen/main.go --moveConfig ./contracts/ccip/ccip_dummy_receiver --input ./contracts/ccip/ccip_dummy_receiver/sources/ccip_dummy_receiver.move --output ./bindings/generated/ccip/ccip_dummy_receiver/ccip_dummy_receiver
+
+# CCIP - Malicious Receiver (TEST-only; used by the transmitter-ownership guard E2E smoke test)
+go run bindgen/main.go --moveConfig ./contracts/ccip/ccip_malicious_receiver --input ./contracts/ccip/ccip_malicious_receiver/sources/malicious_receiver.move --output ./bindings/generated/ccip/ccip_malicious_receiver/ccip_malicious_receiver
+
+# CCIP - Malicious Token Pool (TEST-only; used by the ReleaseOrMintParams ownership guard E2E smoke test)
+go run bindgen/main.go --moveConfig ./contracts/ccip/ccip_malicious_token_pool --input ./contracts/ccip/ccip_malicious_token_pool/sources/malicious_token_pool.move --output ./bindings/generated/ccip/ccip_malicious_token_pool/malicious_token_pool
 
 # MCMS User for testing
 go run bindgen/main.go --moveConfig ./contracts/mcms/mcms_test --input ./contracts/mcms/mcms_test/sources/mcms_user.move --output ./bindings/generated/mcms/mcms_user

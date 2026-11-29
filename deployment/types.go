@@ -65,28 +65,41 @@ var (
 	SuiManagedTokenPackageIDType     deployment.ContractType = "SuiManagedTokenPackageID"
 	SuiManagedTokenOwnerCapObjectID  deployment.ContractType = "SuiManagedTokenOwnerCapObjectID"
 	SuiManagedTokenStateObjectID     deployment.ContractType = "SuiManagedTokenStateObjectID"
-	SuiManagedTokenMinterCapID       deployment.ContractType = "SuiManagedTokenMinterCapID"
 	SuiManagedTokenPublisherObjectId deployment.ContractType = "SuiManagedTokenPublisherObjectId"
+	// SuiManagedTokenMinterCapID is holder-scoped: one cap per authorised minter, qualified
+	// by MinterCapQualifier. The cap the faucet holds has its own type below, because a
+	// faucet is a singleton per token and would otherwise share a holder (the deployer) with
+	// the cap minted at token deploy time.
+	SuiManagedTokenMinterCapID deployment.ContractType = "SuiManagedTokenMinterCapID"
 	// Managed token faucet package
 	SuiManagedTokenFaucetPackageIDType          deployment.ContractType = "SuiManagedTokenFaucetPackageID"
 	SuiManagedTokenFaucetStateObjectIDType      deployment.ContractType = "SuiManagedTokenFaucetStateObjectID"
 	SuiManagedTokenFaucetUpgradeCapObjectIDType deployment.ContractType = "SuiManagedTokenFaucetUpgradeCapObjectID"
+	SuiManagedTokenFaucetMinterCapIDType        deployment.ContractType = "SuiManagedTokenFaucetMinterCapID"
 
 	// BnM Token Pool related
-	SuiBnMTokenPoolType        deployment.ContractType = "SuiBnMTokenPool"
-	SuiBnMTokenPoolStateType   deployment.ContractType = "SuiBnMTokenPoolState"
-	SuiBnMTokenPoolOwnerIDType deployment.ContractType = "SuiBnMTokenPoolOwnerID"
+	SuiBnMTokenPoolType                   deployment.ContractType = "SuiBnMTokenPool"
+	SuiBnMTokenPoolStateType              deployment.ContractType = "SuiBnMTokenPoolState"
+	SuiBnMTokenPoolOwnerCapObjectIDType   deployment.ContractType = "SuiBnMTokenPoolOwnerCapObjectID"
+	SuiBnMTokenPoolUpgradeCapObjectIDType deployment.ContractType = "SuiBnMTokenPoolUpgradeCapObjectID"
 
 	// LnR Token Pool related
-	SuiLnRTokenPoolType                deployment.ContractType = "SuiLnRTokenPool"
-	SuiLnRTokenPoolStateType           deployment.ContractType = "SuiLnRTokenPoolState"
-	SuiLnRTokenPoolOwnerIDType         deployment.ContractType = "SuiLnRTokenPoolOwnerID"
-	SuiLnRTokenPoolRebalancerCapIDType deployment.ContractType = "SuiLnRTokenPoolRebalancerCapID"
+	SuiLnRTokenPoolType                   deployment.ContractType = "SuiLnRTokenPool"
+	SuiLnRTokenPoolStateType              deployment.ContractType = "SuiLnRTokenPoolState"
+	SuiLnRTokenPoolOwnerCapObjectIDType   deployment.ContractType = "SuiLnRTokenPoolOwnerCapObjectID"
+	SuiLnRTokenPoolUpgradeCapObjectIDType deployment.ContractType = "SuiLnRTokenPoolUpgradeCapObjectID"
+	SuiLnRTokenPoolRebalancerCapIDType    deployment.ContractType = "SuiLnRTokenPoolRebalancerCapID"
+	// the lock-release coin itself, recorded under its own type rather than the managed-token bucket
+	SuiLnRTokenType               deployment.ContractType = "SuiLnRToken"
+	SuiLnRTokenCoinMetadataIDType deployment.ContractType = "SuiLnRTokenCoinMetadataID"
+	SuiLnRTokenTreasuryCapIDType  deployment.ContractType = "SuiLnRTokenTreasuryCapID"
+	SuiLnRTokenUpgradeCapIDType   deployment.ContractType = "SuiLnRTokenUpgradeCapID"
 
 	// Managed Token Pool related
-	SuiManagedTokenPoolType        deployment.ContractType = "SuiManagedTokenPool"
-	SuiManagedTokenPoolStateType   deployment.ContractType = "SuiManagedTokenPoolState"
-	SuiManagedTokenPoolOwnerIDType deployment.ContractType = "SuiManagedTokenPoolOwnerID"
+	SuiManagedTokenPoolType                   deployment.ContractType = "SuiManagedTokenPool"
+	SuiManagedTokenPoolStateType              deployment.ContractType = "SuiManagedTokenPoolState"
+	SuiManagedTokenPoolOwnerCapObjectIDType   deployment.ContractType = "SuiManagedTokenPoolOwnerCapObjectID"
+	SuiManagedTokenPoolUpgradeCapObjectIDType deployment.ContractType = "SuiManagedTokenPoolUpgradeCapObjectID"
 
 	// Upgrade Related
 	SuiCCIPMockV2              deployment.ContractType = "SuiCCIPMockV2PackageID"
@@ -97,4 +110,13 @@ var (
 
 var (
 	Version1_0_0 = *semver.MustParse("1.0.0")
+)
+
+// Coin type suffixes (module::STRUCT) for the BnM and LINK coins. The coin deploy changesets
+// attach these as a coinType= label on the coin package ref so deriveSuiCoinType can build the
+// correct coin type for any token, including ones whose suffix differs, from that label.
+var (
+	SuiCCIPBnMCoinTypeSuffix = "ccip_burn_mint_token::CCIP_BURN_MINT_TOKEN"
+	SuiCCIPLnRCoinTypeSuffix = "ccip_lock_release_token::CCIP_LOCK_RELEASE_TOKEN"
+	SuiLinkCoinTypeSuffix    = "link::LINK"
 )

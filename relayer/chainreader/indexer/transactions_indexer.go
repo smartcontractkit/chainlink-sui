@@ -52,6 +52,10 @@ type TransactionsIndexer struct {
 	configEventKey          string
 	executeFunction         string
 
+	// Optional callback invoked after a checkpoint batch is processed successfully.
+	// Must be set before Start.
+	onSyncSuccess func(ctx context.Context)
+
 	starter services.StateMachine
 }
 
@@ -64,6 +68,9 @@ type TransactionsIndexerApi interface {
 	ProcessCheckpointTransactions(ctx context.Context, batch CheckpointTransactionsBatch) error
 	// SetOffRampPackage sets the offramp package IDs.
 	SetOffRampPackage(pkg string, latestPkg string)
+	// SetOnSyncSuccess registers a callback invoked after a checkpoint batch is
+	// processed successfully. Must be called before Start.
+	SetOnSyncSuccess(callback func(ctx context.Context))
 	Ready() error
 	Close() error
 }
@@ -138,6 +145,9 @@ func (tIndexer *TransactionsIndexer) run(ctx context.Context, transactionsCh <-c
 				tIndexer.logger.Errorw("Failed to process checkpoint transactions",
 					"sequence", batch.Checkpoint.SequenceNumber,
 					"error", err)
+			} else if tIndexer.onSyncSuccess != nil {
+				// Record successful sync for health metrics
+				tIndexer.onSyncSuccess(ctx)
 			}
 		}
 	}
@@ -269,12 +279,12 @@ func (tIndexer *TransactionsIndexer) ProcessCheckpointTransactions(ctx context.C
 
 	var records []database.EventRecord
 
-	for _, tx := range batch.Transactions {
+	for txIdx, tx := range batch.Transactions {
 		if !tIndexer.shouldProcessTransaction(tx, transmitterSet) {
 			continue
 		}
 
-		record, err := tIndexer.processFailedTransaction(ctx, tx, eventHandle, eventAccountAddress, latestOfframpPackageId, batch.Checkpoint)
+		record, err := tIndexer.processFailedTransaction(ctx, tx, uint64(txIdx), eventHandle, eventAccountAddress, latestOfframpPackageId, batch.Checkpoint)
 		if err != nil {
 			tIndexer.logger.Errorw("Failed to process failed transaction",
 				"txDigest", tx.GetDigest(),
@@ -338,6 +348,7 @@ func (tIndexer *TransactionsIndexer) shouldProcessTransaction(tx *suirpcv2.Execu
 func (tIndexer *TransactionsIndexer) processFailedTransaction(
 	ctx context.Context,
 	tx *suirpcv2.ExecutedTransaction,
+	txIdx uint64,
 	eventHandle string,
 	eventAccountAddress string,
 	latestOfframpPackageID string,
@@ -390,17 +401,27 @@ func (tIndexer *TransactionsIndexer) processFailedTransaction(
 		}
 	}
 
+	// NOTE: The check below does not guarantee that a malicious (known) transmitter is not sending a failed PTB
+	// with the expected package and module. However, the worst case scenario simply involves creating an event
+	// record with a failure state for a report that passed full onchain validation before a later command
+	// aborted, which is indistinguishable from a genuine failed execution attempt.
 	if !includesValidPTBCommand {
 		tIndexer.logger.Warnw("Expected PTB command not found",
 			"txDigest", tx.GetDigest())
 		return nil, nil
 	}
 
-	// The failure should NOT take place at init_execute
-	if moveAbort.Location.FunctionName != nil &&
-		*moveAbort.Location.FunctionName == tIndexer.executeFunction {
-		tIndexer.logger.Debugw("Skipping - failure at init_execute",
-			"txDigest", tx.GetDigest())
+	// A synthetic FAILURE event is only valid if init_execute completed onchain
+	// (OCR + committed-root validation passed), which requires the abort to have
+	// occurred in a command strictly after init_execute. A missing function name
+	// or command index fails closed.
+	if moveAbort.Location.FunctionName == nil ||
+		*moveAbort.Location.FunctionName == tIndexer.executeFunction ||
+		moveAbort.CommandIndex <= uint64(executionMethodIndex) {
+		tIndexer.logger.Debugw("Skipping - failure at or before init_execute",
+			"txDigest", tx.GetDigest(),
+			"moveAbort", *moveAbort,
+			"executionMethodIndex", executionMethodIndex)
 		return nil, nil
 	}
 
@@ -503,7 +524,8 @@ func (tIndexer *TransactionsIndexer) processFailedTransaction(
 	record := database.EventRecord{
 		EventAccountAddress: eventAccountAddress,
 		EventHandle:         eventHandle,
-		EventOffset:         0, // Synthetic events have offset 0
+		TxIndex:             txIdx, // position of the failed tx within the checkpoint
+		EventOffset:         0,     // Synthetic events have offset 0
 		TxDigest:            txDigestHex,
 		BlockVersion:        0,
 		BlockHeight:         strconv.FormatUint(checkpoint.SequenceNumber, 10),
@@ -743,6 +765,12 @@ func (tIndexer *TransactionsIndexer) parseMoveAbort(s string) (*MoveAbort, error
 }
 
 // Ready returns nil if the indexer has started successfully.
+// SetOnSyncSuccess sets a callback function that is called after a checkpoint batch
+// is processed successfully. Must be called before Start.
+func (tIndexer *TransactionsIndexer) SetOnSyncSuccess(callback func(ctx context.Context)) {
+	tIndexer.onSyncSuccess = callback
+}
+
 func (tIndexer *TransactionsIndexer) Ready() error {
 	return tIndexer.starter.Ready()
 }

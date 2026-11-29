@@ -5,15 +5,16 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/smartcontractkit/chainlink-common/pkg/logger"
-	"github.com/smartcontractkit/chainlink-common/pkg/loop"
-	"github.com/smartcontractkit/chainlink-common/pkg/services"
-	commontypes "github.com/smartcontractkit/chainlink-common/pkg/types"
-	commonutils "github.com/smartcontractkit/chainlink-common/pkg/utils"
-
 	"github.com/block-vision/sui-go-sdk/transaction"
 
+	"github.com/smartcontractkit/chainlink-common/pkg/logger"
+	"github.com/smartcontractkit/chainlink-common/pkg/services"
+	commontypes "github.com/smartcontractkit/chainlink-common/pkg/types"
+	"github.com/smartcontractkit/chainlink-common/pkg/types/core"
+
+
 	"github.com/smartcontractkit/chainlink-sui/relayer/client"
+	"github.com/smartcontractkit/chainlink-sui/relayer/monitor"
 )
 
 const numberGoroutines = 3
@@ -29,20 +30,23 @@ type TxManager interface {
 type SuiTxm struct {
 	lggr                  logger.Logger
 	suiGateway            client.SuiPTBClient
-	keystoreService       loop.Keystore
+	keystoreService       core.Keystore
 	transactionRepository TxmStore
 	retryManager          RetryManager
 	gasManager            GasManager
 	coinManager           GasCoinManager
 	configuration         Config
-	Starter               commonutils.StartStopOnce
+	Starter               services.StateMachine
 	done                  sync.WaitGroup
 	broadcastChannel      chan string
 	stopChannel           chan struct{}
+
+	// Health metrics for monitoring (optional). Must be set before Start.
+	healthMetrics *monitor.HealthMetrics
 }
 
 func NewSuiTxm(
-	lggr logger.Logger, gateway client.SuiPTBClient, k loop.Keystore,
+	lggr logger.Logger, gateway client.SuiPTBClient, k core.Keystore,
 	conf Config, transactionsRepository TxmStore,
 	retryManager RetryManager, gasManager GasManager,
 ) (*SuiTxm, error) {
@@ -193,6 +197,19 @@ func (txm *SuiTxm) Start(_ context.Context) error {
 // GetClient returns the Sui client instance used by the transaction manager.
 func (txm *SuiTxm) GetClient() client.SuiPTBClient {
 	return txm.suiGateway
+}
+
+// SetHealthMetrics sets the health metrics instance for the transaction manager.
+// Must be called before Start to enable health metrics reporting.
+func (txm *SuiTxm) SetHealthMetrics(hm *monitor.HealthMetrics) {
+	txm.healthMetrics = hm
+}
+
+// recordLastSuccess records a successful operation to the health metrics.
+func (txm *SuiTxm) recordLastSuccess(ctx context.Context) {
+	if txm.healthMetrics != nil {
+		txm.healthMetrics.RecordLastSuccess(ctx, monitor.ComponentTxM)
+	}
 }
 
 func (txm *SuiTxm) GetGasManager() GasManager {

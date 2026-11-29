@@ -3,6 +3,7 @@ package changesets
 import (
 	"fmt"
 
+	fdatastore "github.com/smartcontractkit/chainlink-deployments-framework/datastore"
 	cldf "github.com/smartcontractkit/chainlink-deployments-framework/deployment"
 	"github.com/smartcontractkit/chainlink-deployments-framework/operations"
 	"github.com/smartcontractkit/mcms"
@@ -14,6 +15,7 @@ import (
 	lockreleasetokenpoolops "github.com/smartcontractkit/chainlink-sui/deployment/ops/ccip_lock_release_token_pool"
 	managedtokenpoolops "github.com/smartcontractkit/chainlink-sui/deployment/ops/ccip_managed_token_pool"
 	tokenpoolops "github.com/smartcontractkit/chainlink-sui/deployment/ops/ccip_token_pool"
+	coin_ops "github.com/smartcontractkit/chainlink-sui/deployment/ops/coin"
 	mcmsops "github.com/smartcontractkit/chainlink-sui/deployment/ops/mcms"
 	"github.com/smartcontractkit/chainlink-sui/deployment/utils"
 )
@@ -22,7 +24,7 @@ type TPConfigureConfig struct {
 	SuiChainSelector   uint64
 	TokenPoolTypes     []string
 	ManagedTPInput     managedtokenpoolops.ConfigureManagedTokenPoolInput
-	LockReleaseTPInput lockreleasetokenpoolops.DeployAndInitLockReleaseTokenPoolInput
+	LockReleaseTPInput lockreleasetokenpoolops.ConfigureLockReleaseTokenPoolInput
 	BurnMintTpInput    burnminttokenpoolops.ConfigureBurnMintTokenPoolInput
 	TimelockConfig     *utils.TimelockConfig
 }
@@ -35,6 +37,7 @@ var _ cldf.ChangeSetV2[TPConfigureConfig] = TPConfigure{}
 // Apply implements deployment.ChangeSetV2.
 func (d TPConfigure) Apply(e cldf.Environment, config TPConfigureConfig) (cldf.ChangesetOutput, error) {
 	ab := cldf.NewMemoryAddressBook()
+	ds := fdatastore.NewMemoryDataStore()
 	state, err := deployment.LoadOnchainStatesui(e)
 	if err != nil {
 		return cldf.ChangesetOutput{}, err
@@ -80,7 +83,22 @@ func (d TPConfigure) Apply(e cldf.Environment, config TPConfigureConfig) (cldf.C
 			// TODO: MCMSOwner address should come state
 			config.BurnMintTpInput.MCMSOwnerAddress = deployerAddr
 		case "lnr":
-			// TODO
+			// Resolve the already-deployed pool's object ids from on-chain state by symbol,
+			// mirroring AcceptOwnershipTokenPool. The pool is keyed by the coin symbol derived
+			// from CoinObjectTypeArg, the same key used at deploy. The config ops are dual-mode:
+			// EOA-direct when a Signer is set, MCMS-encoded operation when Signer is nil
+			// (the TimelockConfig branch above). Remote/rate-limit data stay caller-supplied.
+			symbolReport, err := operations.ExecuteOperation(e.OperationsBundle, coin_ops.GetCoinSymbolOp, deps, config.LockReleaseTPInput.CoinObjectTypeArg)
+			if err != nil {
+				return cldf.ChangesetOutput{}, fmt.Errorf("failed to get coin symbol: %w", err)
+			}
+			pool, ok := state[config.SuiChainSelector].LnRTokenPools[symbolReport.Output.Symbol]
+			if !ok {
+				return cldf.ChangesetOutput{}, fmt.Errorf("lock release token pool not found for symbol %s", symbolReport.Output.Symbol)
+			}
+			config.LockReleaseTPInput.TokenPoolPkgID = pool.PackageID
+			config.LockReleaseTPInput.StateObjectId = pool.StateObjectId
+			config.LockReleaseTPInput.OwnerCap = pool.OwnerCapObjectId
 		case "managed":
 			config.ManagedTPInput.CCIPPackageId = state[config.SuiChainSelector].CCIPAddress
 			config.ManagedTPInput.MCMSAddress = state[config.SuiChainSelector].MCMSPackageID
@@ -131,6 +149,7 @@ func (d TPConfigure) Apply(e cldf.Environment, config TPConfigureConfig) (cldf.C
 
 	return cldf.ChangesetOutput{
 		AddressBook:           ab,
+		DataStore:             ds,
 		Reports:               seqReports,
 		MCMSTimelockProposals: []mcms.TimelockProposal{mcmsProposal},
 	}, nil

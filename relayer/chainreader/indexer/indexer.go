@@ -3,22 +3,33 @@ package indexer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/smartcontractkit/chainlink-common/pkg/logger"
 	"github.com/smartcontractkit/chainlink-common/pkg/services"
 	"github.com/smartcontractkit/chainlink-common/pkg/sqlutil"
 
 	"github.com/smartcontractkit/chainlink-common/pkg/types/sui"
+	"github.com/smartcontractkit/chainlink-sui/relayer/chainreader/database"
 	"github.com/smartcontractkit/chainlink-sui/relayer/client"
+	"github.com/smartcontractkit/chainlink-sui/relayer/monitor"
 )
+
+// checkpointCursorID namespaces the ChainPoller's row in sui.checkpoint_cursors.
+const checkpointCursorID = "chain_poller"
 
 // Indexer orchestrates the ChainPoller and the two consumer indexers (EventsIndexer and TransactionsIndexer).
 // The ChainPoller fetches checkpoint data from the chain and fans it out to the consumers via channels.
 type Indexer struct {
 	log     logger.Logger
 	starter services.StateMachine
+
+	// dbStore, when set (production wiring via NewIndexer), has its schema ensured before the
+	// ChainPoller starts, since the poller reads the checkpoint cursor at startup.
+	dbStore *database.DBStore
 
 	chainPoller ChainPollerAPI
 
@@ -34,6 +45,9 @@ type Indexer struct {
 	pollerErr    atomic.Value // stores error from poller goroutine
 
 	wg sync.WaitGroup // wait for poller + both indexer goroutines to exit
+
+	// Health metrics for monitoring (optional). Must be set before Start.
+	healthMetrics *monitor.HealthMetrics
 }
 
 // IndexerApi defines the interface for the combined indexer orchestration.
@@ -45,18 +59,29 @@ type IndexerApi interface {
 	Close() error
 	GetEventIndexer() EventsIndexerApi
 	GetTransactionIndexer() TransactionsIndexerApi
-	// RescanRecentCheckpoints rewinds the ChainPoller so recently-processed checkpoints are re-scanned.
-	// The ChainReader calls this after a Bind registers new event selectors, so events the poller already
-	// processed and discarded (before the selector existed) are picked up on a second pass.
-	RescanRecentCheckpoints()
+	// RescanFromCheckpoint rewinds the ChainPoller so a bounded window of checkpoints starting at
+	// fromSeq is re-scanned. The relayer calls this when the core node requests a Replay, so events
+	// and transactions the poller already processed (or missed) are picked up on a second pass.
+	RescanFromCheckpoint(ctx context.Context, fromSeq uint64) error
 }
 
 // Params holds the dependencies needed to construct a fully-wired Indexer via NewIndexer.
 type Params struct {
-	Logger       logger.Logger
-	DB           sqlutil.DataSource
-	Client       client.SuiPTBClient
-	PollerConfig sui.ChainPollerConfig
+	Logger logger.Logger
+	DB     sqlutil.DataSource
+	Client client.SuiPTBClient
+	// Poller cursor ID (defaults to "chain_poller")
+	PollerCursorID string
+	PollerConfig   sui.ChainPollerConfig
+	// PollerWorkers is the number of concurrent checkpoint catch-up workers; non-positive
+	// values use the ChainPoller default.
+	PollerWorkers int
+	// PollerChunkSize is the number of checkpoints per catch-up chunk; non-positive values use
+	// the ChainPoller default.
+	PollerChunkSize int
+	// PollerReplayCheckpointCount is how many checkpoints a Replay request re-scans, starting from
+	// the requested checkpoint; zero re-scans all the way to the latest checkpoint.
+	PollerReplayCheckpointCount uint64
 	// EventSelectors optionally seeds the EventsIndexer. Selectors are normally registered later
 	// when the ChainReader binds contracts, so this is usually left nil/empty.
 	EventSelectors []*sui.EventFilterByMoveEventModule
@@ -81,11 +106,32 @@ func NewIndexer(p Params) *Indexer {
 
 	txnIndexer := NewTransactionsIndexer(p.DB, p.Logger, txnConfigs)
 	eventsIndexer := NewEventIndexer(p.DB, p.Logger, eventSelectors)
+
 	// The poller pulls the live selector set from the events indexer on each checkpoint, so
 	// selectors added later (e.g. during Bind) are picked up without re-wiring.
-	chainPoller := NewChainPoller(p.Client, p.Logger, p.PollerConfig, eventsIndexer.GetEventSelectors)
+	dbStore := database.NewDBStore(p.DB, p.Logger)
 
-	return NewIndexerFromComponents(p.Logger, chainPoller, eventsIndexer, txnIndexer)
+	// Allow overwriting the name of the default cursor ID (stored in DB) to enable running
+	// multiple instances of the indexer using the same database.
+	checkpointCursor := checkpointCursorID
+	if p.PollerCursorID != "" {
+		checkpointCursor = p.PollerCursorID
+	}
+
+	chainPoller := NewChainPoller(
+		p.Client,
+		p.Logger,
+		p.PollerConfig,
+		eventsIndexer.GetEventSelectors,
+		WithWorkerPool(p.PollerWorkers, p.PollerChunkSize),
+		WithCursorStore(dbStore, checkpointCursor),
+		WithRescanCheckpointCount(p.PollerReplayCheckpointCount),
+	)
+
+	idx := NewIndexerFromComponents(p.Logger, chainPoller, eventsIndexer, txnIndexer)
+	idx.dbStore = dbStore
+
+	return idx
 }
 
 // NewIndexerFromComponents creates an Indexer from already-constructed components. Prefer NewIndexer
@@ -114,6 +160,27 @@ func (i *Indexer) Name() string {
 // When the poller stops, it closes the channels, which signals the consumers to exit.
 func (i *Indexer) Start(_ context.Context) error {
 	return i.starter.StartOnce(i.Name(), func() error {
+		// Set up health metrics callbacks before the consumer indexers start
+		if i.healthMetrics != nil {
+			i.eventsIndexer.SetOnSyncSuccess(func(ctx context.Context) {
+				i.healthMetrics.RecordLastSuccess(ctx, monitor.ComponentEventsIndexer)
+			})
+			i.transactionIndexer.SetOnSyncSuccess(func(ctx context.Context) {
+				i.healthMetrics.RecordLastSuccess(ctx, monitor.ComponentTransactionsIndexer)
+			})
+		}
+
+		// Ensure the database schema exists before the poller starts: the poller reads the
+		// persisted checkpoint cursor at startup. (EventsIndexer.Start also ensures the schema,
+		// idempotently, for tests that start it standalone.)
+		if i.dbStore != nil {
+			schemaCtx, schemaCancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer schemaCancel()
+			if err := i.dbStore.EnsureSchema(schemaCtx); err != nil {
+				return fmt.Errorf("failed to ensure schema: %w", err)
+			}
+		}
+
 		// Chain poller - runs first and creates the channels
 		//nolint:gosec // G118: pollerCancel is invoked from Stop()
 		pollerCtx, pollerCancel := context.WithCancel(context.Background())
@@ -224,6 +291,12 @@ func (i *Indexer) Close() error {
 	})
 }
 
+// SetHealthMetrics sets the health metrics instance for the indexer so the consumer
+// indexers report successful checkpoint processing. Must be called before Start.
+func (i *Indexer) SetHealthMetrics(hm *monitor.HealthMetrics) {
+	i.healthMetrics = hm
+}
+
 func (i *Indexer) GetEventIndexer() EventsIndexerApi {
 	if i.eventsIndexer == nil {
 		return nil
@@ -238,11 +311,12 @@ func (i *Indexer) GetTransactionIndexer() TransactionsIndexerApi {
 	return i.transactionIndexer
 }
 
-// RescanRecentCheckpoints rewinds the ChainPoller so recently-processed checkpoints are re-scanned. See
-// the IndexerApi docs: the ChainReader calls this after a Bind registers new event selectors.
-func (i *Indexer) RescanRecentCheckpoints() {
+// RescanFromCheckpoint rewinds the ChainPoller so a bounded window of checkpoints starting at
+// fromSeq is re-scanned. See the IndexerApi docs: the relayer calls this when the core node
+// requests a Replay.
+func (i *Indexer) RescanFromCheckpoint(ctx context.Context, fromSeq uint64) error {
 	if i.chainPoller == nil {
-		return
+		return errors.New("chain poller not configured")
 	}
-	i.chainPoller.RescanRecent()
+	return i.chainPoller.RescanFrom(ctx, fromSeq)
 }

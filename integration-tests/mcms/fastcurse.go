@@ -11,6 +11,7 @@ import (
 	"github.com/smartcontractkit/chainlink-ccip/deployment/fastcurse"
 	cldf_chain "github.com/smartcontractkit/chainlink-deployments-framework/chain"
 	cldfsui "github.com/smartcontractkit/chainlink-deployments-framework/chain/sui"
+	fdatastore "github.com/smartcontractkit/chainlink-deployments-framework/datastore"
 	cldf "github.com/smartcontractkit/chainlink-deployments-framework/deployment"
 	cld_ops "github.com/smartcontractkit/chainlink-deployments-framework/operations"
 	"github.com/smartcontractkit/mcms"
@@ -79,6 +80,7 @@ func (s *CCIPCurseMCMSTestSuite) deployFastMCMS() {
 		McmsMultisigStateObjectId:   s.fastMcmsObj,
 		Bypasser:                    s.bypasserConfig.Config,
 		Proposer:                    s.proposerConfig.Config,
+		IsInitialConfig:             true,
 	})
 	s.Require().NoError(err, "configuring fast MCMS contract")
 
@@ -120,14 +122,16 @@ func (s *CCIPCurseMCMSTestSuite) deployFastMCMS() {
 }
 
 func (s *CCIPCurseMCMSTestSuite) newAdapter() *adapters.CurseAdapter {
-	return &adapters.CurseAdapter{
+	a := adapters.NewCurseAdapter()
+	a.SetChainState(uint64(s.chainSelector), adapters.SuiChainState{
 		CCIPAddress:          s.ccipPackageId,
 		CCIPObjectRef:        s.ccipObjects.CCIPObjectRefObjectId,
 		CCIPOwnerCapObjectID: s.ccipObjects.OwnerCapObjectId,
 		CurserCapObjectID:    s.curserCapObjectID,
 		RouterAddress:        s.ccipRouterPackageId,
 		RouterStateObjectID:  s.ccipRouterObjects.RouterStateObjectId,
-	}
+	})
+	return a
 }
 
 func (s *CCIPCurseMCMSTestSuite) buildSuiChains(includeSigner bool) cldf_chain.BlockChains {
@@ -372,14 +376,18 @@ func (s *CCIPCurseMCMSTestSuite) bootstrapCurserCap() {
 	s.Require().NotEmpty(s.curserCapObjectID)
 	s.T().Logf("Registered CurserCap %s in fast MCMS Registry", s.curserCapObjectID)
 
-	ab := cldf.NewMemoryAddressBook()
-	tv := cldf.NewTypeAndVersion(deployment.SuiCurserCapObjectIDType, deployment.Version1_0_0)
-	s.Require().NoError(ab.Save(uint64(s.chainSelector), s.curserCapObjectID, tv))
-
 	// Concern 2: off-chain validation accepts the issued cap id from state and rejects mismatches.
+	// The state loader is datastore-only, so the cap goes into a datastore ref.
+	ds := fdatastore.NewMemoryDataStore()
+	s.Require().NoError(ds.Addresses().Upsert(fdatastore.AddressRef{
+		ChainSelector: uint64(s.chainSelector),
+		Address:       s.curserCapObjectID,
+		Type:          fdatastore.ContractType(deployment.SuiCurserCapObjectIDType),
+		Version:       &deployment.Version1_0_0,
+	}))
 	envWithCap := cldf.Environment{
-		ExistingAddresses: ab,
-		BlockChains:       s.buildSuiChains(false),
+		DataStore:   ds.Seal(),
+		BlockChains: s.buildSuiChains(false),
 	}
 	cs := changesets.CurseUncurseChains{}
 	s.Require().NoError(cs.VerifyPreconditions(envWithCap, changesets.CurseUncurseChainsConfig{
@@ -403,7 +411,9 @@ func (s *CCIPCurseMCMSTestSuite) testFastMCMSCurseViaCurserCap() {
 	s.bootstrapCurserCap()
 
 	a := s.newAdapter()
-	s.Require().Equal(s.curserCapObjectID, a.CurserCapObjectID)
+	st, ok := a.ChainState(uint64(s.chainSelector))
+	s.Require().True(ok, "adapter must be initialized for the suite selector")
+	s.Require().Equal(s.curserCapObjectID, st.CurserCapObjectID)
 	env := s.buildEnv()
 	chains := s.buildSuiChains(false)
 	bundle := s.NewOpBundle()
@@ -444,13 +454,14 @@ func (s *CCIPCurseMCMSTestSuite) testFastMCMSCurseViaCurserCap() {
 	s.executeFastProposalE2e(proposal, s.fastBypasserConfig, 0)
 	s.assertIsCursed(a, env, subject, true)
 
-	slowAdapter := &adapters.CurseAdapter{
+	slowAdapter := adapters.NewCurseAdapter()
+	slowAdapter.SetChainState(uint64(s.chainSelector), adapters.SuiChainState{
 		CCIPAddress:          s.ccipPackageId,
 		CCIPObjectRef:        s.ccipObjects.CCIPObjectRefObjectId,
 		CCIPOwnerCapObjectID: s.ccipObjects.OwnerCapObjectId,
 		RouterAddress:        s.ccipRouterPackageId,
 		RouterStateObjectID:  s.ccipRouterObjects.RouterStateObjectId,
-	}
+	})
 
 	uncurseReport, err := cld_ops.ExecuteSequence(bundle, slowAdapter.Uncurse(), chains, curseInput)
 	s.Require().NoError(err, "building slow MCMS uncurse batch operations for cleanup")
@@ -507,13 +518,14 @@ func (s *CCIPCurseMCMSTestSuite) testSlowMCMSUncurseAfterFastCurse() {
 	s.executeFastProposalE2e(curseProposal, s.fastBypasserConfig, 0)
 	s.assertIsCursed(a, env, subject, true)
 
-	slowAdapter := &adapters.CurseAdapter{
+	slowAdapter := adapters.NewCurseAdapter()
+	slowAdapter.SetChainState(uint64(s.chainSelector), adapters.SuiChainState{
 		CCIPAddress:          s.ccipPackageId,
 		CCIPObjectRef:        s.ccipObjects.CCIPObjectRefObjectId,
 		CCIPOwnerCapObjectID: s.ccipObjects.OwnerCapObjectId,
 		RouterAddress:        s.ccipRouterPackageId,
 		RouterStateObjectID:  s.ccipRouterObjects.RouterStateObjectId,
-	}
+	})
 
 	uncurseReport, err := cld_ops.ExecuteSequence(bundle, slowAdapter.Uncurse(), chains, curseInput)
 	s.Require().NoError(err)

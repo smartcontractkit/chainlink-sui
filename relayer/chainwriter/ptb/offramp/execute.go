@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"strings"
 
+	suirpcv2 "github.com/block-vision/sui-go-sdk/pb/sui/rpc/v2"
 	"github.com/block-vision/sui-go-sdk/transaction"
 	"github.com/mitchellh/mapstructure"
 	"github.com/smartcontractkit/chainlink-ccip/pkg/types/ccipocr3"
@@ -23,7 +24,7 @@ import (
 	module_offramp "github.com/smartcontractkit/chainlink-sui/bindings/generated/ccip/ccip_offramp/offramp"
 	"github.com/smartcontractkit/chainlink-sui/bindings/packages/ccip"
 	"github.com/smartcontractkit/chainlink-sui/bindings/packages/offramp"
-	"github.com/smartcontractkit/chainlink-sui/relayer/codec"
+	"github.com/smartcontractkit/chainlink-sui/codec"
 	"github.com/smartcontractkit/chainlink-sui/relayer/signer"
 
 	"github.com/smartcontractkit/chainlink-common/pkg/types/sui"
@@ -80,13 +81,30 @@ func BuildOffRampExecutePTB(
 			messages = append(messages, message)
 			for _, tokenAmount := range message.TokenAmounts {
 				destTokenAddress := "0x" + hex.EncodeToString(tokenAmount.DestTokenAddress)
-
 				lggr.Debugw("found token metadata address", "address", destTokenAddress)
-
 				coinMetadataAddresses = append(coinMetadataAddresses, destTokenAddress)
 			}
 		}
 	}
+
+	// Diagnostic: one execute report == one PTB == one BuildOffRampExecutePTB call.
+	// Log every message in this report so we can tell whether multiple sequences are
+	// bundled into a single PTB (e.g. an exploit seq together with a later legit seq),
+	// which determines whether skipping a leg rolls back the whole report.
+	msgSummary := make([]string, 0, len(messages))
+	for _, m := range messages {
+		tokens := make([]string, 0, len(m.TokenAmounts))
+		for _, ta := range m.TokenAmounts {
+			tokens = append(tokens, "0x"+hex.EncodeToString(ta.DestTokenAddress))
+		}
+		msgSummary = append(msgSummary, fmt.Sprintf("seq=%d msgID=%x tokens=%d%v",
+			m.Header.SequenceNumber, m.Header.MessageID, len(tokens), tokens))
+	}
+	lggr.Infow("building OffRamp execute PTB",
+		"numReports", len(offrampArgs.Info.AbstractReports),
+		"numMessages", len(messages),
+		"messages", msgSummary,
+		"coinMetadataAddresses", coinMetadataAddresses)
 
 	// An interface used to make dev inspect calls in bindings, actual signing does not happen here.
 	devInspectSigner := signer.NewDevInspectSigner(signerAddress)
@@ -152,6 +170,7 @@ func BuildOffRampExecutePTB(
 		callOpts,
 		coinMetadataAddresses,
 		initExecuteResult,
+		signerAddress,
 	)
 	if err != nil {
 		return err
@@ -170,10 +189,17 @@ func BuildOffRampExecutePTB(
 		callOpts,
 		initExecuteResult,
 		offrampArgs.ExtraData.ExtraArgsDecoded,
+		signerAddress,
 	)
 	if err != nil {
 		return err
 	}
+
+	// Diagnostic: reaching here means every pool + receiver command was appended; the
+	// PTB will be submitted. If a leg had been skipped we would have returned above, so
+	// this line distinguishes a submitted report from a discarded one.
+	lggr.Infow("OffRamp execute PTB build complete, appending finish_execute",
+		"numMessages", len(messages))
 
 	// add the final PTB command (finish_execute) to the PTB using the interface from bindings
 	encodedFinishExecute, err := offrampEncoder.FinishExecuteWithArgs(bind.Object{Id: addressMappings.CcipObjectRef}, bind.Object{Id: addressMappings.OffRampState}, initExecuteResult)
@@ -198,6 +224,7 @@ func ProcessTokenPools(
 	callOpts *bind.CallOpts,
 	coinMetadataAddresses []string,
 	receiverParams *transaction.Argument,
+	signerAddress string,
 ) ([]transaction.Argument, error) {
 	lggr.Debugw("processing token pools for offramp execution...", "coinMetadataAddresses", coinMetadataAddresses)
 
@@ -235,8 +262,23 @@ func ProcessTokenPools(
 			addressMappings,
 			&tokenConfig,
 			receiverParams,
+			signerAddress,
 		)
 		if err != nil {
+			if errors.Is(err, ErrTransmitterOwnedReceiverObject) {
+				// Permanent failure: a release_or_mint_params entry is address-owned by the
+				// execution transmitter. Wiring it into release_or_mint as &mut would let the
+				// pool mutate a transmitter-owned object (e.g. drain a SUI gas coin) under the
+				// transmitter's signature. Skip the token-pool leg so the object is never
+				// passed in. init_execute left a dangling non-drop hot potato, so the PTB
+				// aborts on-chain, the indexer synthesizes an ExecutionStateChanged(FAILURE)
+				// event, and the message is marked failed — non-retryable, no drain.
+				// Same mechanism as the receiver-leg skip in ProcessReceivers.
+				lggr.Errorw("skipping token pool command; release_or_mint_params entry owned by execution transmitter",
+					"tokenPool", tokenConfig.TokenPoolPackageId,
+					"coinMetadataAddress", coinMetadataAddress,
+					"error", err)
+			}
 			return nil, fmt.Errorf("failed to append token pool command to PTB: %w", err)
 		}
 
@@ -255,6 +297,7 @@ func AppendPTBCommandForTokenPool(
 	addressMappings *OffRampAddressMappings,
 	tokenPoolConfigs *module_token_admin_registry.TokenConfig,
 	receiverParams *transaction.Argument,
+	signerAddress string,
 ) (*transaction.Argument, error) {
 	poolBoundContract, err := bind.NewBoundContract(
 		tokenPoolConfigs.TokenPoolPackageId,
@@ -282,6 +325,11 @@ func AppendPTBCommandForTokenPool(
 	// Append dynamic values (addresses) to the paramValues for the token pool call.
 	// This allows an unknown set of addresses to be passed in.
 	for _, value := range tokenPoolConfigs.ReleaseOrMintParams {
+		// Check that the destination token address specified by the message is not owned
+		// by the transmitter. This is the same check that we apply to the receiver set objects.
+		if invalidParamOwnerErr := ValidateObjectOwner(ctx, chainClient, value, signerAddress); invalidParamOwnerErr != nil {
+			return nil, invalidParamOwnerErr
+		}
 		paramValues = append(paramValues, value)
 	}
 
@@ -327,6 +375,7 @@ func ProcessReceivers(
 	callOpts *bind.CallOpts,
 	receiverParams *transaction.Argument,
 	extraArgs map[string]any,
+	signerAddress string,
 ) ([]transaction.Argument, error) {
 	// Create a receiver binding interface to filter out non-registered receivers
 	receiverRegistryPkg, err := receiver_registry.NewReceiverRegistry(addressMappings.CcipPackageId, ptbClient)
@@ -386,6 +435,7 @@ func ProcessReceivers(
 			message.Header.MessageID,
 			receiverParams,
 			extraArgs,
+			signerAddress,
 		)
 		if err != nil {
 			if errors.Is(err, ErrUnsupportedReceiverABI) {
@@ -401,6 +451,19 @@ func ProcessReceivers(
 					"receiver", receiverPackageId,
 					"error", err)
 				continue
+			}
+			if errors.Is(err, ErrTransmitterOwnedReceiverObject) {
+				// Permanent failure: a receiver tail object is address-owned by the execution
+				// transmitter. Wiring it into ccip_receive as &mut would let the receiver mutate
+				// a transmitter-owned object under the transmitter's signature. Skip the receiver
+				// leg so the object is never passed in. extract_any2sui_message already appended
+				// upstream leaves a dangling non-drop Any2SuiMessage, so the PTB aborts on-chain,
+				// the indexer synthesizes an ExecutionStateChanged(FAILURE) event, and the
+				// message is marked failed — non-retryable, no drain. Same mechanism as
+				// ErrUnsupportedReceiverABI above.
+				lggr.Errorw("skipping receiver command; tail object owned by execution transmitter",
+					"receiver", receiverPackageId,
+					"error", err)
 			}
 			return nil, fmt.Errorf("failed to build receiver command for %s: %w", receiverPackageId, err)
 		}
@@ -439,6 +502,7 @@ func AppendPTBCommandForReceiver(
 	messageID [32]byte,
 	receiverParams *transaction.Argument,
 	extraArgs map[string]any,
+	signerAddress string,
 ) (*transaction.Argument, error) {
 	boundReceiverContract, err := bind.NewBoundContract(packageId, packageId, moduleId, chainClient)
 	if err != nil {
@@ -505,8 +569,16 @@ func AppendPTBCommandForReceiver(
 
 	extraArgsValues := extractReceiverObjectIDs(lggr, extraArgs)
 	for _, value := range extraArgsValues {
-		objectId := hex.EncodeToString(value)
-		paramValues = append(paramValues, bind.Object{Id: "0x" + objectId})
+		objectID := "0x" + hex.EncodeToString(value)
+		// Reject tail objects owned by the execution transmitter before they become PTB inputs.
+		// The transmitter signs this transaction, so any address-owned object it owns is authorized
+		// for mutation by that signature; a malicious receiver declaring &mut over such an object
+		// could drain it. Shared and immutable objects, and objects owned by other addresses, are
+		// unaffected. See contracts/ccip/docs/receiver-integration-guide.md for the tail-object model.
+		if err1 := ValidateObjectOwner(ctx, chainClient, objectID, signerAddress); err1 != nil {
+			return nil, err1
+		}
+		paramValues = append(paramValues, codec.Object{Id: objectID})
 	}
 
 	encodedReceiverCall, err := boundReceiverContract.EncodeCallArgsWithGenerics(
@@ -556,4 +628,42 @@ func extractReceiverObjectIDs(lggr logger.Logger, extraArgs map[string]any) [][]
 		lggr.Errorw("unexpected receiverObjectIds type", "type", fmt.Sprintf("%T", raw))
 		return nil
 	}
+}
+
+// ErrTransmitterOwnedReceiverObject indicates a receiver tail object is address-owned by the
+// execution transmitter. Such an object must not be fed into a receiver callback because the
+// transmitter's signature on this transaction would authorize the receiver to mutate it.
+var ErrTransmitterOwnedReceiverObject = errors.New("receiver tail object is owned by the execution transmitter")
+
+// ValidateObjectOwner rejects receiver tail objects that are address-owned by the
+// execution transmitter. Shared and immutable objects, and objects owned by other addresses,
+// are allowed through. The transmitter signature authorizes mutation of any address-owned
+// object it owns, so letting a permissionlessly registered receiver take &mut over one would
+// let the receiver drain it.
+func ValidateObjectOwner(
+	ctx context.Context,
+	chainClient client.SuiPTBClient,
+	objectID string,
+	transmitter string,
+) error {
+	if !codec.IsSuiAddress(objectID) {
+		return fmt.Errorf("invalid Sui address for owner validation during execution: %s", objectID)
+	}
+
+	meta, err := chainClient.ReadObjectMetadata(ctx, objectID)
+	if err != nil || meta == nil {
+		return fmt.Errorf("failed to read receiver object metadata for ownership check %s: %w", objectID, err)
+	}
+	owner := meta.GetOwner()
+	if owner == nil || owner.GetKind() != suirpcv2.Owner_ADDRESS {
+		return nil
+	}
+	ownerAddr := owner.GetAddress()
+	if ownerAddr == "" {
+		return nil
+	}
+	if codec.NormalizeSuiAddress(ownerAddr) == codec.NormalizeSuiAddress(transmitter) {
+		return fmt.Errorf("%w: object %s owned by transmitter %s", ErrTransmitterOwnedReceiverObject, objectID, transmitter)
+	}
+	return nil
 }

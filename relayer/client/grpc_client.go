@@ -22,8 +22,8 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/smartcontractkit/chainlink-common/pkg/logger"
-	"github.com/smartcontractkit/chainlink-common/pkg/loop"
 
+	"github.com/smartcontractkit/chainlink-common/pkg/types/core"
 	sui0 "github.com/smartcontractkit/chainlink-common/pkg/types/sui"
 	"github.com/smartcontractkit/chainlink-sui/relayer/common"
 )
@@ -66,6 +66,7 @@ var RateLimitWeights = map[string]int64{
 	"ReadFilterOwnedObjectIds":             0,
 	"ReadOwnedObjects":                     0,
 	"ReadObjectId":                         0,
+	"ReadObjectMetadata":                   0,
 	"GetLatestPackageId":                   0,
 	"LoadModulePackageIds":                 0,
 	"GetParentObjectID":                    0,
@@ -99,6 +100,7 @@ type SuiPTBClient interface {
 	ReadOwnedObjects(ctx context.Context, ownerAddress string, cursor []byte) ([]*suirpcv2.Object, error)
 	ReadFilterOwnedObjectIds(ctx context.Context, ownerAddress string, structType string, cursor []byte) ([]*suirpcv2.Object, error)
 	ReadObjectId(ctx context.Context, objectId string) (*suirpcv2.Object, error)
+	ReadObjectMetadata(ctx context.Context, objectId string) (*suirpcv2.Object, error)
 	ReadFunction(ctx context.Context, packageId string, module string, function string, args []any, argTypes []string, typeArgs []string) ([]any, error)
 	SimulatePTB(ctx context.Context, bcsBytes []byte) ([]any, error)
 	SignAndSendTransaction(ctx context.Context, txBytesRaw string, signerPublicKey []byte) (*suirpcv2.ExecuteTransactionResponse, error)
@@ -143,7 +145,7 @@ type PTBClient struct {
 	connPool           *grpcConnPool
 	maxRetries         *int
 	transactionTimeout time.Duration
-	keystoreService    loop.Keystore
+	keystoreService    core.Keystore
 	rateLimiter        *semaphore.Weighted
 	defaultRequestType TransactionRequestType
 	devInspectSigner   *signer.Signer
@@ -344,6 +346,20 @@ func (c *PTBClient) ReadObjectId(ctx context.Context, objectId string) (*suirpcv
 	return result, err
 }
 
+// ReadObjectMetadata returns the lightweight reference metadata of an object
+// (object_type, owner, version, digest) without fetching contents/json. It is the
+// public, rate-limited entry point for callers that only need ownership/kind
+// information, such as receiver tail-object ownership validation.
+func (c *PTBClient) ReadObjectMetadata(ctx context.Context, objectId string) (*suirpcv2.Object, error) {
+	var result *suirpcv2.Object
+	err := c.WithRateLimit(ctx, "ReadObjectMetadata", func(ctx context.Context) error {
+		var err error
+		result, err = c.readObjectMetadataInternal(ctx, objectId)
+		return err
+	})
+	return result, err
+}
+
 // readObjectIdInternal is the internal implementation without rate limiting
 func (c *PTBClient) readObjectIdInternal(ctx context.Context, objectId string) (*suirpcv2.Object, error) {
 	ledgerService, err := c.getLedgerService(ctx)
@@ -535,6 +551,11 @@ func (c *PTBClient) EstimateGas(ctx context.Context, tx *transaction.Transaction
 		})
 		if simErr != nil {
 			return fmt.Errorf("failed to simulate transaction: %w", simErr)
+		}
+
+		executionStatus := response.GetTransaction().GetEffects().GetStatus()
+		if !executionStatus.GetSuccess() {
+			return errors.New("transaction successfully estimated gas with a failed status response")
 		}
 
 		gasUsed := response.GetTransaction().GetEffects().GetGasUsed()
@@ -1098,7 +1119,7 @@ func (c *PTBClient) HydrateTransactionEvents(ctx context.Context, tx *suirpcv2.E
 		return
 	}
 
-	err := c.WithRateLimit(ctx, "GetTransactionStatus", func(ctx context.Context) error {
+	err := c.WithRateLimit(ctx, "HydrateTransactionEvents", func(ctx context.Context) error {
 		ledgerService, err := c.getLedgerService(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to get ledger service: %w", err)
@@ -1149,9 +1170,6 @@ func (c *PTBClient) GetCheckpointData(ctx context.Context, checkpointSequenceNum
 		}
 
 		transactions := response.GetCheckpoint().GetTransactions()
-		for _, tx := range transactions {
-			c.HydrateTransactionEvents(ctx, tx)
-		}
 
 		result = &CheckpointData{
 			Checkpoint:   response.GetCheckpoint(),

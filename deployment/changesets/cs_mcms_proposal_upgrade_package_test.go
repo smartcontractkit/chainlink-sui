@@ -5,6 +5,7 @@ import (
 
 	cselectors "github.com/smartcontractkit/chain-selectors"
 	"github.com/smartcontractkit/chainlink-deployments-framework/chain"
+	fdatastore "github.com/smartcontractkit/chainlink-deployments-framework/datastore"
 	cldf "github.com/smartcontractkit/chainlink-deployments-framework/deployment"
 	"github.com/stretchr/testify/require"
 
@@ -17,8 +18,8 @@ func TestMCMSProposalUpgradePackage_VerifyPreconditions_RequiresFastMCMSForCCIP(
 	t.Parallel()
 
 	selector := cselectors.SUI_TESTNET.Selector
-	ab := cldf.NewMemoryAddressBook()
-	require.NoError(t, deployment.StoreMCMSInAddressBook(ab, selector, mcmsops.DeployMCMSSeqOutput{
+	ds := fdatastore.NewMemoryDataStore()
+	require.NoError(t, deployment.StoreMCMSInAddressBook(cldf.NewMemoryAddressBook(), ds.Addresses(), selector, mcmsops.DeployMCMSSeqOutput{
 		PackageId: "0xslow_pkg",
 		Objects: mcmsops.DeployMCMSObjects{
 			McmsMultisigStateObjectId:   "0xslow_state",
@@ -31,23 +32,21 @@ func TestMCMSProposalUpgradePackage_VerifyPreconditions_RequiresFastMCMSForCCIP(
 	}, deployment.MCMSInstanceSlow))
 
 	cs := MCMSProposalUpgradePackage{}
-	err := cs.VerifyPreconditions(dualMCMSEnv(t, ab, selector), UpgradePackageConfig{
-		UpgradeCCIPInput: mcmsops.UpgradeCCIPInput{
-			ChainSelector:   selector,
-			PackageName:     contracts.CCIP,
-			TargetPackageId: "0xccip_genesis",
-		},
+	err := cs.VerifyPreconditions(dualMCMSEnv(t, ds.Seal(), selector), UpgradePackageConfig{
+		ChainSelector:   selector,
+		PackageName:     contracts.CCIP,
+		TargetPackageId: "0xccip_genesis",
 	})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "fast_mcms")
 }
 
-func TestMCMSProposalUpgradePackage_VerifyPreconditions_SucceedsWithFastMCMSInAddressBook(t *testing.T) {
+func TestMCMSProposalUpgradePackage_VerifyPreconditions_SucceedsWithFastMCMSInDatastore(t *testing.T) {
 	t.Parallel()
 
 	selector := cselectors.SUI_TESTNET.Selector
-	ab := cldf.NewMemoryAddressBook()
-	require.NoError(t, deployment.StoreMCMSInAddressBook(ab, selector, mcmsops.DeployMCMSSeqOutput{
+	ds := fdatastore.NewMemoryDataStore()
+	require.NoError(t, deployment.StoreMCMSInAddressBook(cldf.NewMemoryAddressBook(), ds.Addresses(), selector, mcmsops.DeployMCMSSeqOutput{
 		PackageId: "0xslow_pkg",
 		Objects: mcmsops.DeployMCMSObjects{
 			McmsMultisigStateObjectId:   "0xslow_state",
@@ -58,7 +57,7 @@ func TestMCMSProposalUpgradePackage_VerifyPreconditions_SucceedsWithFastMCMSInAd
 			McmsDeployerStateObjectId:   "0xslow_deployer",
 		},
 	}, deployment.MCMSInstanceSlow))
-	require.NoError(t, deployment.StoreMCMSInAddressBook(ab, selector, mcmsops.DeployMCMSSeqOutput{
+	require.NoError(t, deployment.StoreMCMSInAddressBook(cldf.NewMemoryAddressBook(), ds.Addresses(), selector, mcmsops.DeployMCMSSeqOutput{
 		PackageId: "0xfast_pkg",
 		Objects: mcmsops.DeployMCMSObjects{
 			McmsMultisigStateObjectId:   "0xfast_state",
@@ -69,15 +68,18 @@ func TestMCMSProposalUpgradePackage_VerifyPreconditions_SucceedsWithFastMCMSInAd
 			McmsDeployerStateObjectId:   "0xfast_deployer",
 		},
 	}, deployment.MCMSInstanceFastCurse))
-	require.NoError(t, ab.Save(selector, "0xccip_genesis", cldf.NewTypeAndVersion(deployment.SuiCCIPType, deployment.Version1_0_0)))
+	require.NoError(t, ds.Addresses().Upsert(fdatastore.AddressRef{
+		ChainSelector: selector,
+		Address:       "0xccip_genesis",
+		Type:          fdatastore.ContractType(deployment.SuiCCIPType),
+		Version:       &deployment.Version1_0_0,
+	}))
 
 	cs := MCMSProposalUpgradePackage{}
-	err := cs.VerifyPreconditions(dualMCMSEnv(t, ab, selector), UpgradePackageConfig{
-		UpgradeCCIPInput: mcmsops.UpgradeCCIPInput{
-			ChainSelector:   selector,
-			PackageName:     contracts.CCIP,
-			TargetPackageId: "0xccip_genesis",
-		},
+	err := cs.VerifyPreconditions(dualMCMSEnv(t, ds.Seal(), selector), UpgradePackageConfig{
+		ChainSelector:   selector,
+		PackageName:     contracts.CCIP,
+		TargetPackageId: "0xccip_genesis",
 	})
 	require.NoError(t, err)
 }
@@ -86,8 +88,8 @@ func TestMCMSProposalUpgradePackage_VerifyPreconditions_ExplicitFastMCMSOverride
 	t.Parallel()
 
 	selector := cselectors.SUI_TESTNET.Selector
-	ab := cldf.NewMemoryAddressBook()
-	require.NoError(t, deployment.StoreMCMSInAddressBook(ab, selector, mcmsops.DeployMCMSSeqOutput{
+	ds := fdatastore.NewMemoryDataStore()
+	require.NoError(t, deployment.StoreMCMSInAddressBook(cldf.NewMemoryAddressBook(), ds.Addresses(), selector, mcmsops.DeployMCMSSeqOutput{
 		PackageId: "0xslow_pkg",
 		Objects: mcmsops.DeployMCMSObjects{
 			McmsMultisigStateObjectId:   "0xslow_state",
@@ -98,17 +100,20 @@ func TestMCMSProposalUpgradePackage_VerifyPreconditions_ExplicitFastMCMSOverride
 			McmsDeployerStateObjectId:   "0xslow_deployer",
 		},
 	}, deployment.MCMSInstanceSlow))
-	require.NoError(t, ab.Save(selector, "0xccip_genesis", cldf.NewTypeAndVersion(deployment.SuiCCIPType, deployment.Version1_0_0)))
+	require.NoError(t, ds.Addresses().Upsert(fdatastore.AddressRef{
+		ChainSelector: selector,
+		Address:       "0xccip_genesis",
+		Type:          fdatastore.ContractType(deployment.SuiCCIPType),
+		Version:       &deployment.Version1_0_0,
+	}))
 
 	cs := MCMSProposalUpgradePackage{}
-	err := cs.VerifyPreconditions(dualMCMSEnv(t, ab, selector), UpgradePackageConfig{
-		UpgradeCCIPInput: mcmsops.UpgradeCCIPInput{
-			ChainSelector:   selector,
-			PackageName:     contracts.CCIP,
-			TargetPackageId: "0xccip_genesis",
-			NamedAddresses: map[string]string{
-				"fast_mcms": "0xexplicit_fast",
-			},
+	err := cs.VerifyPreconditions(dualMCMSEnv(t, ds.Seal(), selector), UpgradePackageConfig{
+		ChainSelector:   selector,
+		PackageName:     contracts.CCIP,
+		TargetPackageId: "0xccip_genesis",
+		NamedAddresses: map[string]string{
+			"fast_mcms": "0xexplicit_fast",
 		},
 	})
 	require.NoError(t, err)
@@ -118,8 +123,8 @@ func TestMCMSProposalUpgradePackage_VerifyPreconditions_LINKDoesNotRequireFastMC
 	t.Parallel()
 
 	selector := cselectors.SUI_TESTNET.Selector
-	ab := cldf.NewMemoryAddressBook()
-	require.NoError(t, deployment.StoreMCMSInAddressBook(ab, selector, mcmsops.DeployMCMSSeqOutput{
+	ds := fdatastore.NewMemoryDataStore()
+	require.NoError(t, deployment.StoreMCMSInAddressBook(cldf.NewMemoryAddressBook(), ds.Addresses(), selector, mcmsops.DeployMCMSSeqOutput{
 		PackageId: "0xslow_pkg",
 		Objects: mcmsops.DeployMCMSObjects{
 			McmsMultisigStateObjectId:   "0xslow_state",
@@ -132,12 +137,10 @@ func TestMCMSProposalUpgradePackage_VerifyPreconditions_LINKDoesNotRequireFastMC
 	}, deployment.MCMSInstanceSlow))
 
 	cs := MCMSProposalUpgradePackage{}
-	err := cs.VerifyPreconditions(dualMCMSEnv(t, ab, selector), UpgradePackageConfig{
-		UpgradeCCIPInput: mcmsops.UpgradeCCIPInput{
-			ChainSelector:   selector,
-			PackageName:     contracts.LINK,
-			TargetPackageId: "0xlink_pkg",
-		},
+	err := cs.VerifyPreconditions(dualMCMSEnv(t, ds.Seal(), selector), UpgradePackageConfig{
+		ChainSelector:   selector,
+		PackageName:     contracts.LINK,
+		TargetPackageId: "0xlink_pkg",
 	})
 	require.NoError(t, err)
 }
@@ -159,9 +162,7 @@ func TestBackfillUpgradePackageConfig_FillsMCMSAndNamedAddresses(t *testing.T) {
 	}
 
 	cfg := UpgradePackageConfig{
-		UpgradeCCIPInput: mcmsops.UpgradeCCIPInput{
-			PackageName: contracts.CCIP,
-		},
+		PackageName: contracts.CCIP,
 		IsFastCurse: false,
 	}
 
@@ -207,11 +208,9 @@ func TestMCMSProposalUpgradePackage_VerifyPreconditions_RequiresSuiChainClient(t
 	err := cs.VerifyPreconditions(cldf.Environment{
 		BlockChains: chain.NewBlockChains(map[uint64]chain.BlockChain{}),
 	}, UpgradePackageConfig{
-		UpgradeCCIPInput: mcmsops.UpgradeCCIPInput{
-			ChainSelector:   cselectors.SUI_TESTNET.Selector,
-			PackageName:     contracts.LINK,
-			TargetPackageId: "0xlink",
-		},
+		ChainSelector:   cselectors.SUI_TESTNET.Selector,
+		PackageName:     contracts.LINK,
+		TargetPackageId: "0xlink",
 	})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "no Sui chain client")

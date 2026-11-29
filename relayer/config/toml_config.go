@@ -208,6 +208,14 @@ type ChainPollerConfig struct {
 	BackfillCheckpointCount *uint64
 	StartCheckpointSequence *uint64
 	ChannelBufferSize       *uint64
+	// MaxConcurrentWorkers is the number of goroutines fetching checkpoint chunks concurrently.
+	MaxConcurrentWorkers *uint64
+	// CatchupChunkSize is the number of checkpoints per catch-up chunk handed to a worker.
+	CatchupChunkSize *uint64
+	// ReplayCheckpointCount is how many checkpoints a Replay request re-scans, starting from the
+	// requested checkpoint. An explicit 0 re-scans all the way to the latest checkpoint; the
+	// default only applies when the field is unset.
+	ReplayCheckpointCount *uint64
 }
 
 func (c *ChainPollerConfig) setDefaults() {
@@ -226,6 +234,18 @@ func (c *ChainPollerConfig) setDefaults() {
 	if c.BackfillCheckpointCount == nil {
 		v := DefaultChainPollerBackfillCheckpointCount
 		c.BackfillCheckpointCount = &v
+	}
+	if c.MaxConcurrentWorkers == nil {
+		v := DefaultChainPollerMaxConcurrentWorkers
+		c.MaxConcurrentWorkers = &v
+	}
+	if c.CatchupChunkSize == nil {
+		v := DefaultChainPollerCatchupChunkSize
+		c.CatchupChunkSize = &v
+	}
+	if c.ReplayCheckpointCount == nil {
+		v := DefaultChainPollerReplayCheckpointCount
+		c.ReplayCheckpointCount = &v
 	}
 }
 
@@ -394,6 +414,15 @@ func setFromChainPoller(c, f *ChainPollerConfig) {
 	}
 	if f.ChannelBufferSize != nil {
 		c.ChannelBufferSize = f.ChannelBufferSize
+	}
+	if f.MaxConcurrentWorkers != nil {
+		c.MaxConcurrentWorkers = f.MaxConcurrentWorkers
+	}
+	if f.CatchupChunkSize != nil {
+		c.CatchupChunkSize = f.CatchupChunkSize
+	}
+	if f.ReplayCheckpointCount != nil {
+		c.ReplayCheckpointCount = f.ReplayCheckpointCount
 	}
 }
 

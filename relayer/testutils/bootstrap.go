@@ -2,16 +2,15 @@ package testutils
 
 import (
 	context0 "context"
-	"encoding/json"
-	"fmt"
 	"math/big"
 	"os/exec"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/smartcontractkit/chainlink-common/pkg/logger"
-	"github.com/smartcontractkit/chainlink-common/pkg/loop"
-	"github.com/test-go/testify/require"
+	"github.com/smartcontractkit/chainlink-common/pkg/types/core"
 
 	"github.com/smartcontractkit/chainlink-sui/relayer/client"
 	"github.com/smartcontractkit/chainlink-sui/relayer/txm"
@@ -29,7 +28,7 @@ type TestState struct {
 	AccountAddress  string
 	PublicKeyBytes  []byte
 	SuiGateway      *client.PTBClient
-	KeystoreGateway loop.Keystore
+	KeystoreGateway core.Keystore
 	TxManager       *txm.SuiTxm
 	TxStore         *txm.InMemoryStore
 	Contracts       []Contracts
@@ -53,7 +52,7 @@ type Contracts struct {
 func SetupClients(
 	t *testing.T,
 	rpcURL string,
-	keystore loop.Keystore,
+	keystore core.Keystore,
 	logg logger.Logger,
 	gasLimit int64,
 ) (*client.PTBClient, *txm.SuiTxm, *txm.InMemoryStore) {
@@ -166,17 +165,10 @@ func SetupTestSigner(
 }
 
 func GetChainIdentifier(rpcURL string) (string, error) {
-	req := `{"jsonrpc":"2.0","id":1,"method":"sui_getChainIdentifier"}`
-	cmd := exec.Command("curl", "-s", "-X", "POST", "-H", "Content-Type: application/json", "-d", req, rpcURL)
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("failed to query chain identifier: %w", err)
-	}
-	var resp struct {
-		Result string `json:"result"`
-	}
-	if err := json.Unmarshal(out, &resp); err != nil {
-		return "", fmt.Errorf("failed to parse chain identifier: %w\nResponse:\n%s", err, string(out))
-	}
-	return resp.Result, nil
+	// Query the chain identifier over gRPC via GetServiceInfo. Its chain_id field is the digest of
+	// the genesis checkpoint, the same value sui_getChainIdentifier returns. This replaces the
+	// JSON-RPC/curl path so the test bootstrap speaks gRPC like the relayer and compile flow.
+	ctx, cancel := context0.WithTimeout(context0.Background(), 30*time.Second)
+	defer cancel()
+	return client.GetChainIdentifier(ctx, rpcURL)
 }
