@@ -214,6 +214,89 @@ fun test_release_upgrade_cap_current_other_package_fails() {
 }
 
 #[test]
+fun test_bind_upgrade_cap_original_then_release_after_upgrade() {
+    let mut scenario = create_test_scenario();
+    setup_registered_package_with_upgrade_cap(&mut scenario);
+
+    let new_package_address: address;
+    {
+        ts::next_tx(&mut scenario, @0xA);
+        let mut deployer_state = ts::take_shared<DeployerState>(&scenario);
+        let registry = ts::take_shared<Registry>(&scenario);
+        let owner_cap = ts::take_from_sender<mcms_account::OwnerCap>(&scenario);
+        let ctx = ts::ctx(&mut scenario);
+
+        let legacy_cap = package::test_publish(OTHER_PACKAGE.to_id(), ctx);
+        mcms_deployer::test_register_upgrade_cap_without_original(&mut deployer_state, legacy_cap);
+
+        let ticket = mcms_deployer::authorize_upgrade(
+            &owner_cap,
+            &mut deployer_state,
+            0,
+            vector[],
+            OTHER_PACKAGE,
+            ctx,
+        );
+        let receipt = package::test_upgrade(ticket);
+        new_package_address = receipt.package().to_address();
+        mcms_deployer::commit_upgrade(&mut deployer_state, receipt, ctx);
+
+        mcms_deployer::bind_upgrade_cap_original(
+            &owner_cap,
+            &mut deployer_state,
+            &registry,
+            new_package_address,
+            mcms_registry::get_multisig_address(),
+        );
+
+        let upgrade_cap = mcms_deployer::release_upgrade_cap_current(
+            &mut deployer_state,
+            &registry,
+            new_package_address,
+            MCMS_DEPLOYER_TEST {},
+        );
+
+        assert!(upgrade_cap.package().to_address() == new_package_address);
+        assert!(!mcms_deployer::has_upgrade_cap(&deployer_state, new_package_address));
+
+        transfer::public_transfer(upgrade_cap, @0xA);
+        ts::return_to_sender(&scenario, owner_cap);
+        ts::return_shared(deployer_state);
+        ts::return_shared(registry);
+    };
+
+    ts::end(scenario);
+}
+
+#[test]
+#[expected_failure(abort_code = mcms::mcms_deployer::EUpgradeCapAlreadyBound)]
+fun test_bind_upgrade_cap_original_already_bound_fails() {
+    let mut scenario = create_test_scenario();
+    setup_registered_package_with_upgrade_cap(&mut scenario);
+
+    {
+        ts::next_tx(&mut scenario, @0xA);
+        let mut deployer_state = ts::take_shared<DeployerState>(&scenario);
+        let registry = ts::take_shared<Registry>(&scenario);
+        let owner_cap = ts::take_from_sender<mcms_account::OwnerCap>(&scenario);
+
+        mcms_deployer::bind_upgrade_cap_original(
+            &owner_cap,
+            &mut deployer_state,
+            &registry,
+            TEST_PACKAGE,
+            mcms_registry::get_multisig_address(),
+        );
+
+        ts::return_to_sender(&scenario, owner_cap);
+        ts::return_shared(deployer_state);
+        ts::return_shared(registry);
+    };
+
+    ts::end(scenario);
+}
+
+#[test]
 #[expected_failure(abort_code = mcms::mcms_deployer::EPackageAddressNotRegistered)]
 fun test_old_release_upgrade_cap_fails_after_upgrade() {
     let mut scenario = create_test_scenario();

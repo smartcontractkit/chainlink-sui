@@ -3003,6 +3003,62 @@ fun test_timelock_dispatch_to_deployer() {
 }
 
 #[test]
+fun test_timelock_dispatch_bind_upgrade_cap_original() {
+    let mut env = setup();
+
+    let owner_cap = ts::take_from_sender<mcms_account::OwnerCap>(&env.scenario);
+    let owner_cap_id = object::id_address(&owner_cap);
+    let publisher_wrapper = mcms_account::test_create_publisher_wrapper(&owner_cap);
+    mcms_registry::register_entrypoint(
+        &mut env.registry,
+        publisher_wrapper,
+        mcms_account::create_mcms_account_proof(),
+        owner_cap,
+        vector[b"mcms_account", b"mcms_deployer", b"mcms_registry"],
+        env.scenario.ctx(),
+    );
+
+    let mcms_package = mcms_registry::get_multisig_address();
+    let legacy_cap = package::test_publish(TEST_UPGRADE_CAP_PACKAGE.to_id(), env.scenario.ctx());
+    mcms_deployer::test_register_upgrade_cap_without_original(&mut env.deployer_state, legacy_cap);
+
+    let mut data = vector[];
+    data.append(bcs::to_bytes(&owner_cap_id));
+    data.append(bcs::to_bytes(&object::id_address(&env.deployer_state)));
+    data.append(bcs::to_bytes(&object::id_address(&env.registry)));
+    data.append(bcs::to_bytes(&TEST_UPGRADE_CAP_PACKAGE));
+    data.append(bcs::to_bytes(&mcms_package));
+
+    let mut executing_params = mcms::test_timelock_bypasser_execute_batch(
+        mcms::bypasser_role(),
+        vector[mcms_package],
+        vector[string::utf8(b"mcms_deployer")],
+        vector[string::utf8(b"bind_upgrade_cap_original")],
+        vector[data],
+        env.scenario.ctx(),
+    );
+
+    mcms::mcms_dispatch_bind_upgrade_cap_original(
+        &mut env.registry,
+        &mut env.deployer_state,
+        executing_params.pop_back(),
+    );
+    executing_params.destroy_empty();
+
+    let registry_ref = &env.registry;
+    let upgrade_cap = mcms_deployer::release_upgrade_cap_current(
+        &mut env.deployer_state,
+        registry_ref,
+        TEST_UPGRADE_CAP_PACKAGE,
+        mcms_account::create_mcms_account_proof(),
+    );
+    assert!(!mcms_deployer::has_upgrade_cap(&env.deployer_state, TEST_UPGRADE_CAP_PACKAGE));
+
+    transfer::public_transfer(upgrade_cap, @0xA);
+    env.destroy();
+}
+
+#[test]
 #[expected_failure(abort_code = mcms_registry::EModuleNotAllowed, location = mcms_registry)]
 fun test_timelock_dispatch_to_registry_invalid_module() {
     let mut env = setup();
