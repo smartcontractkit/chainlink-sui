@@ -8,9 +8,8 @@ import (
 
 	"github.com/smartcontractkit/chainlink-sui/relayer/client"
 
-	aptosBalanceMonitor "github.com/smartcontractkit/chainlink-aptos/relayer/monitor"
-	aptosTypes "github.com/smartcontractkit/chainlink-aptos/relayer/types"
 	"github.com/smartcontractkit/chainlink-common/pkg/logger"
+	"github.com/smartcontractkit/chainlink-common/pkg/monitoring/balance"
 	"github.com/smartcontractkit/chainlink-common/pkg/services"
 	"github.com/smartcontractkit/chainlink-common/pkg/types/core"
 )
@@ -21,9 +20,9 @@ const BalanceCheckTimeout = 30 * time.Second
 
 // BalanceMonitorOpts contains the options for creating a new Sui account balance monitor.
 type BalanceMonitorOpts struct {
-	ChainInfo aptosTypes.ChainInfo
+	ChainInfo balance.ChainInfo
 
-	Config    aptosBalanceMonitor.GenericBalanceConfig
+	Config    balance.GenericBalanceConfig
 	Logger    logger.Logger
 	Keystore  core.Keystore
 	NewClient func() (client.SuiPTBClient, error)
@@ -31,13 +30,13 @@ type BalanceMonitorOpts struct {
 
 // NewBalanceMonitor returns a balance monitoring services.Service which reports balance of all Keystore accounts.
 func NewBalanceMonitor(opts BalanceMonitorOpts) (services.Service, error) {
-	return aptosBalanceMonitor.NewGenericBalanceMonitor(aptosBalanceMonitor.GenericBalanceMonitorOpts{
+	return balance.NewGenericBalanceMonitor(balance.GenericBalanceMonitorOpts{
 		ChainInfo:           opts.ChainInfo,
 		ChainNativeCurrency: "SUI",
 		Config:              opts.Config,
 		Logger:              opts.Logger,
 		Keystore:            opts.Keystore,
-		NewGenericBalanceClient: func() (aptosBalanceMonitor.GenericBalanceClient, error) {
+		NewGenericBalanceClient: func() (balance.GenericBalanceClient, error) {
 			ptbClient, err := opts.NewClient()
 			if err != nil {
 				return nil, fmt.Errorf("failed to get new client: %w", err)

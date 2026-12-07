@@ -12,7 +12,6 @@ import (
 
 	"github.com/smartcontractkit/chainlink-common/pkg/sqlutil"
 	"github.com/smartcontractkit/chainlink-common/pkg/types/query"
-	"github.com/smartcontractkit/chainlink-common/pkg/types/query/primitives"
 )
 
 const (
@@ -194,24 +193,4 @@ func (store *DBStore) UpsertCheckpointCursor(ctx context.Context, id string, seq
 	}
 
 	return nil
-}
-
-func operatorSQL(op primitives.ComparisonOperator) string {
-	switch op {
-	case primitives.Eq:
-		return "="
-	case primitives.Neq:
-		return "!="
-	case primitives.Gt:
-		return ">"
-	case primitives.Gte:
-		return ">="
-	case primitives.Lt:
-		return "<"
-	case primitives.Lte:
-		return "<="
-	default:
-		// Default to equality if unknown
-		return "="
-	}
 }

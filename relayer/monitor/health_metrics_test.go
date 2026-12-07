@@ -8,11 +8,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	aptosTypes "github.com/smartcontractkit/chainlink-aptos/relayer/types"
+	"github.com/smartcontractkit/chainlink-common/pkg/monitoring/balance"
 )
 
-func testChainInfo() aptosTypes.ChainInfo {
-	return aptosTypes.ChainInfo{
+func testChainInfo() balance.ChainInfo {
+	return balance.ChainInfo{
 		ChainFamilyName: "sui",
 		ChainID:         "test-chain-id",
 		NetworkName:     "testnet",

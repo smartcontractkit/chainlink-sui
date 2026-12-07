@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/smartcontractkit/chainlink-aptos/relayer/chainreader"
 	aptosCRConfig "github.com/smartcontractkit/chainlink-common/pkg/types/aptos"
 
 	"github.com/smartcontractkit/chainlink-sui/relayer/codec"
@@ -30,6 +29,14 @@ import (
 	"github.com/smartcontractkit/chainlink-sui/relayer/client"
 	"github.com/smartcontractkit/chainlink-sui/relayer/testutils"
 )
+
+// extendedContractReader is the optional metadata-returning extension implemented by suiChainReader.
+type extendedContractReader interface {
+	types.ContractReader
+	QueryKeyWithMetadata(ctx context.Context, contract types.BoundContract, filter query.KeyFilter, limitAndSort query.LimitAndSort, sequenceDataType any) ([]aptosCRConfig.SequenceWithMetadata, error)
+}
+
+var _ extendedContractReader = (*suiChainReader)(nil)
 
 type AddressList struct {
 	Addresses [][]byte `json:"addresses"`
@@ -974,7 +981,7 @@ func runChainReaderCounterTest(t *testing.T, log logger.Logger, rpcUrl string) {
 		require.Eventually(t, func() bool {
 			// Query for events
 			var usdPerTokenUpdated any
-			sequences, err = chainReader.(chainreader.ExtendedContractReader).QueryKeyWithMetadata(
+			sequences, err = chainReader.(extendedContractReader).QueryKeyWithMetadata(
 				ctx,
 				feeQuoterBinding,
 				filter,
@@ -1289,7 +1296,7 @@ func runChainReaderCounterTest(t *testing.T, log logger.Logger, rpcUrl string) {
 		require.Eventually(t, func() bool {
 			// Query for events
 			var counterEvent CounterDecrementEvent
-			sequences, err = chainReader.(chainreader.ExtendedContractReader).QueryKeyWithMetadata(
+			sequences, err = chainReader.(extendedContractReader).QueryKeyWithMetadata(
 				ctx,
 				counterBinding,
 				filter,
@@ -1362,7 +1369,7 @@ func runChainReaderCounterTest(t *testing.T, log logger.Logger, rpcUrl string) {
 		require.Eventually(t, func() bool {
 			// Query for events
 			var ccipMessageSent map[string]any
-			sequences, err = chainReader.(chainreader.ExtendedContractReader).QueryKeyWithMetadata(
+			sequences, err = chainReader.(extendedContractReader).QueryKeyWithMetadata(
 				ctx,
 				onRampBinding,
 				filter,
@@ -1449,7 +1456,7 @@ func runChainReaderCounterTest(t *testing.T, log logger.Logger, rpcUrl string) {
 		require.Eventually(t, func() bool {
 			// Query for events
 			var executionStateChanged map[string]any
-			sequences, err = chainReader.(chainreader.ExtendedContractReader).QueryKeyWithMetadata(
+			sequences, err = chainReader.(extendedContractReader).QueryKeyWithMetadata(
 				ctx,
 				offRampBinding,
 				filter,

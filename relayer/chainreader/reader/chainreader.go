@@ -18,9 +18,7 @@ import (
 	"github.com/smartcontractkit/chainlink-common/pkg/services"
 	"github.com/smartcontractkit/chainlink-common/pkg/sqlutil"
 
-	"github.com/smartcontractkit/chainlink-aptos/codec/loop"
-
-	aptosCRUtils "github.com/smartcontractkit/chainlink-aptos/relayer/chainreader/utils"
+	clchainreader "github.com/smartcontractkit/chainlink-common/pkg/chainreader"
 	aptosCRConfig "github.com/smartcontractkit/chainlink-common/pkg/types/aptos"
 
 	"github.com/smartcontractkit/chainlink-sui/codec"
@@ -1109,12 +1107,12 @@ func (s *suiChainReader) executeFunction(ctx context.Context, parsed *readIdenti
 	return values, nil
 }
 
-func (s *suiChainReader) applyResultFieldRenames(value any, renames map[string]aptosCRConfig.RenamedField) error {
+func (s *suiChainReader) applyResultFieldRenames(value any, renames map[string]clchainreader.RenamedField) error {
 	if renames == nil {
 		return nil
 	}
 
-	if err := aptosCRUtils.MaybeRenameFields(value, renames); err != nil {
+	if err := clchainreader.MaybeRenameFields(value, renames); err != nil {
 		return fmt.Errorf("failed to rename result fields in GetLatestValue: %w", err)
 	}
 
@@ -1230,7 +1228,7 @@ func (s *suiChainReader) queryEvents(ctx context.Context, eventConfig *sui.Chain
 	)
 
 	if s.config.IsLoopPlugin {
-		deserializedExpressions, err := loop.DeserializeExpressions(expressions)
+		deserializedExpressions, err := query.DeserializeExpressions(expressions)
 		if err != nil {
 			return nil, fmt.Errorf("failed to deserialize expressions: %w", err)
 		}
@@ -1238,7 +1236,7 @@ func (s *suiChainReader) queryEvents(ctx context.Context, eventConfig *sui.Chain
 	}
 
 	if eventConfig.EventFilterRenames != nil {
-		expressions = aptosCRUtils.ApplyEventFilterRenames(expressions, eventConfig.EventFilterRenames)
+		expressions = query.ApplyFieldRenames(expressions, eventConfig.EventFilterRenames)
 	}
 
 	s.logger.Debugw("QueryKey received request",
@@ -1265,7 +1263,7 @@ func (s *suiChainReader) queryEvents(ctx context.Context, eventConfig *sui.Chain
 	if len(eventConfig.EventFieldRenames) > 0 {
 		for _, rec := range records {
 			mappedData := rec.Data
-			renameErr := aptosCRUtils.MaybeRenameFields(mappedData, eventConfig.EventFieldRenames)
+			renameErr := clchainreader.MaybeRenameFields(mappedData, eventConfig.EventFieldRenames)
 			if renameErr != nil {
 				s.logger.Errorw("Failed to rename event data fields", "error", renameErr)
 				continue

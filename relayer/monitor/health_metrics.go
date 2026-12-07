@@ -6,14 +6,11 @@ import (
 	"sync"
 	"time"
 
-	aptosTypes "github.com/smartcontractkit/chainlink-aptos/relayer/types"
-
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/smartcontractkit/chainlink-common/pkg/beholder"
-
-	"github.com/smartcontractkit/chainlink-aptos/relayer/monitoring/metric/utils"
+	"github.com/smartcontractkit/chainlink-common/pkg/monitoring/balance"
 )
 
 // Component names for health metrics
@@ -31,7 +28,7 @@ const (
 // It tracks component status, flip-flop counts, and processing lag for monitoring
 // and alerting purposes.
 type HealthMetrics struct {
-	chainInfo aptosTypes.ChainInfo
+	chainInfo balance.ChainInfo
 
 	// Metrics
 	statusGauge               metric.Int64Gauge
@@ -47,7 +44,7 @@ type HealthMetrics struct {
 
 // NewHealthMetrics creates a new HealthMetrics instance and pre-registers all metrics.
 // Metrics are registered at startup so they are always present for alerting.
-func NewHealthMetrics(chainInfo aptosTypes.ChainInfo) (*HealthMetrics, error) {
+func NewHealthMetrics(chainInfo balance.ChainInfo) (*HealthMetrics, error) {
 	meter := beholder.GetMeter()
 
 	statusGauge, err := meter.Int64Gauge(
@@ -185,10 +182,10 @@ func (hm *HealthMetrics) RecordHealthFromReport(ctx context.Context, report map[
 func (hm *HealthMetrics) getAttributes(component string) attribute.Set {
 	return attribute.NewSet(
 		attribute.String("component", component),
-		attribute.String("chain_family_name", utils.ValOrUnknown(hm.chainInfo.ChainFamilyName)),
-		attribute.String("chain_id", utils.ValOrUnknown(hm.chainInfo.ChainID)),
-		attribute.String("network_name", utils.ValOrUnknown(hm.chainInfo.NetworkName)),
-		attribute.String("network_name_full", utils.ValOrUnknown(hm.chainInfo.NetworkNameFull)),
+		attribute.String("chain_family_name", balance.ValOrUnknown(hm.chainInfo.ChainFamilyName)),
+		attribute.String("chain_id", balance.ValOrUnknown(hm.chainInfo.ChainID)),
+		attribute.String("network_name", balance.ValOrUnknown(hm.chainInfo.NetworkName)),
+		attribute.String("network_name_full", balance.ValOrUnknown(hm.chainInfo.NetworkNameFull)),
 	)
 }
 

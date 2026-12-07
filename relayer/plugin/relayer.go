@@ -10,26 +10,22 @@ import (
 	"strings"
 	"time"
 
-	"github.com/smartcontractkit/chainlink-sui/relayer/chainreader/indexer"
-	"github.com/smartcontractkit/chainlink-sui/relayer/common"
-
-	"github.com/smartcontractkit/chainlink-sui/relayer/config"
-	"github.com/smartcontractkit/chainlink-sui/relayer/monitor"
-
 	commonConfig "github.com/smartcontractkit/chainlink-common/pkg/config"
 	"github.com/smartcontractkit/chainlink-common/pkg/logger"
+	"github.com/smartcontractkit/chainlink-common/pkg/monitoring/balance"
 	"github.com/smartcontractkit/chainlink-common/pkg/services"
 	"github.com/smartcontractkit/chainlink-common/pkg/sqlutil"
 	"github.com/smartcontractkit/chainlink-common/pkg/types"
 	"github.com/smartcontractkit/chainlink-common/pkg/types/core"
-
-	aptosBalanceMonitor "github.com/smartcontractkit/chainlink-aptos/relayer/monitor"
-	aptosTypes "github.com/smartcontractkit/chainlink-aptos/relayer/types"
-
 	"github.com/smartcontractkit/chainlink-common/pkg/types/sui"
+
+	"github.com/smartcontractkit/chainlink-sui/relayer/chainreader/indexer"
 	chainreader "github.com/smartcontractkit/chainlink-sui/relayer/chainreader/reader"
 	"github.com/smartcontractkit/chainlink-sui/relayer/chainwriter"
 	"github.com/smartcontractkit/chainlink-sui/relayer/client"
+	"github.com/smartcontractkit/chainlink-sui/relayer/common"
+	"github.com/smartcontractkit/chainlink-sui/relayer/config"
+	"github.com/smartcontractkit/chainlink-sui/relayer/monitor"
 	"github.com/smartcontractkit/chainlink-sui/relayer/txm"
 )
 
@@ -206,7 +202,7 @@ func NewRelayer(cfg *config.TOMLConfig, lggr logger.Logger, keystore core.Keysto
 	if err != nil {
 		return nil, fmt.Errorf("error in NewRelayer (monitor) - invalid balance poll period: %w", err)
 	}
-	chainInfo := aptosTypes.ChainInfo{
+	chainInfo := balance.ChainInfo{
 		ChainFamilyName: "sui",
 		ChainID:         *cfg.ChainID,
 		NetworkName:     *cfg.NetworkName,
@@ -214,8 +210,8 @@ func NewRelayer(cfg *config.TOMLConfig, lggr logger.Logger, keystore core.Keysto
 	}
 	balanceMonitorService, err := monitor.NewBalanceMonitor(monitor.BalanceMonitorOpts{
 		ChainInfo: chainInfo,
-		Config: aptosBalanceMonitor.GenericBalanceConfig{
-			BalancePollPeriod: &balancePollPeriod,
+		Config: balance.GenericBalanceConfig{
+			BalancePollPeriod: balancePollPeriod,
 		},
 		Logger:   loggerInstance,
 		Keystore: keystore,

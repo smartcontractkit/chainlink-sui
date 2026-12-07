@@ -5,11 +5,6 @@ flowchart LR
 
 	chain-selectors
 	click chain-selectors href "https://github.com/smartcontractkit/chain-selectors"
-	chainlink-aptos --> chainlink-aptos/codec
-	chainlink-aptos --> chainlink-framework/metrics
-	click chainlink-aptos href "https://github.com/smartcontractkit/chainlink-aptos"
-	chainlink-aptos/codec --> chainlink-common
-	click chainlink-aptos/codec href "https://github.com/smartcontractkit/chainlink-aptos"
 	chainlink-ccip --> chainlink-common
 	chainlink-ccip --> chainlink-protos/rmn/v1.6/go
 	click chainlink-ccip href "https://github.com/smartcontractkit/chainlink-ccip"
@@ -27,8 +22,13 @@ flowchart LR
 	click chainlink-common href "https://github.com/smartcontractkit/chainlink-common"
 	chainlink-common/pkg/chipingress
 	click chainlink-common/pkg/chipingress href "https://github.com/smartcontractkit/chainlink-common"
-	chainlink-framework/metrics --> chainlink-common
-	click chainlink-framework/metrics href "https://github.com/smartcontractkit/chainlink-framework"
+	chainlink-common/pkg/monitoring --> chainlink-common
+	click chainlink-common/pkg/monitoring href "https://github.com/smartcontractkit/chainlink-common"
+	chainlink-framework/chains --> chainlink-common
+	chainlink-framework/chains --> chainlink-framework/multinode
+	click chainlink-framework/chains href "https://github.com/smartcontractkit/chainlink-framework"
+	chainlink-framework/multinode
+	click chainlink-framework/multinode href "https://github.com/smartcontractkit/chainlink-framework"
 	chainlink-protos/billing/go
 	click chainlink-protos/billing/go href "https://github.com/smartcontractkit/chainlink-protos"
 	chainlink-protos/cre/go --> chain-selectors
@@ -45,11 +45,12 @@ flowchart LR
 	click chainlink-protos/storage-service href "https://github.com/smartcontractkit/chainlink-protos"
 	chainlink-protos/workflows/go
 	click chainlink-protos/workflows/go href "https://github.com/smartcontractkit/chainlink-protos"
-	chainlink-sui --> chainlink-aptos
 	chainlink-sui --> chainlink-ccip
+	chainlink-sui --> chainlink-common/pkg/monitoring
+	chainlink-sui --> chainlink-framework/chains
 	chainlink-sui --> chainlink-sui/codec
 	click chainlink-sui href "https://github.com/smartcontractkit/chainlink-sui"
-	chainlink-sui/codec --> chainlink-aptos/codec
+	chainlink-sui/codec --> chainlink-common
 	click chainlink-sui/codec href "https://github.com/smartcontractkit/chainlink-sui"
 	freeport
 	click freeport href "https://github.com/smartcontractkit/freeport"
@@ -60,17 +61,18 @@ flowchart LR
 	libocr --> go-sumtype2
 	click libocr href "https://github.com/smartcontractkit/libocr"
 
-	subgraph chainlink-aptos-repo[chainlink-aptos]
-		 chainlink-aptos
-		 chainlink-aptos/codec
-	end
-	click chainlink-aptos-repo href "https://github.com/smartcontractkit/chainlink-aptos"
-
 	subgraph chainlink-common-repo[chainlink-common]
 		 chainlink-common
 		 chainlink-common/pkg/chipingress
+		 chainlink-common/pkg/monitoring
 	end
 	click chainlink-common-repo href "https://github.com/smartcontractkit/chainlink-common"
+
+	subgraph chainlink-framework-repo[chainlink-framework]
+		 chainlink-framework/chains
+		 chainlink-framework/multinode
+	end
+	click chainlink-framework-repo href "https://github.com/smartcontractkit/chainlink-framework"
 
 	subgraph chainlink-protos-repo[chainlink-protos]
 		 chainlink-protos/billing/go
@@ -91,7 +93,7 @@ flowchart LR
 	click chainlink-sui-repo href "https://github.com/smartcontractkit/chainlink-sui"
 
 	classDef outline stroke-dasharray:6,fill:none;
-	class chainlink-aptos-repo,chainlink-common-repo,chainlink-protos-repo,chainlink-sui-repo outline
+	class chainlink-common-repo,chainlink-framework-repo,chainlink-protos-repo,chainlink-sui-repo outline
 ```
 ## All modules
 ```mermaid
@@ -115,8 +117,6 @@ flowchart LR
 	chainlink-canton --> chainlink-ccv/deployment
 	chainlink-canton --> chainlink-common/keystore
 	chainlink-canton --> chainlink-evm
-	chainlink-canton --> chainlink-framework/chains
-	chainlink-canton --> chainlink-framework/multinode
 	chainlink-canton --> chainlink-protos/chainlink-ccv/committee-verifier
 	chainlink-canton --> chainlink-protos/chainlink-ccv/heartbeat
 	chainlink-canton --> chainlink-protos/chainlink-ccv/message-discovery
@@ -140,7 +140,7 @@ flowchart LR
 	click chainlink-ccip/chains/solana href "https://github.com/smartcontractkit/chainlink-ccip"
 	chainlink-ccip/chains/solana/gobindings
 	click chainlink-ccip/chains/solana/gobindings href "https://github.com/smartcontractkit/chainlink-ccip"
-	chainlink-ccip/deployment
+	chainlink-ccip/deployment --> mcms
 	click chainlink-ccip/deployment href "https://github.com/smartcontractkit/chainlink-ccip"
 	chainlink-ccv
 	click chainlink-ccv href "https://github.com/smartcontractkit/chainlink-ccv"
@@ -164,7 +164,7 @@ flowchart LR
 	click chainlink-common/keystore href "https://github.com/smartcontractkit/chainlink-common"
 	chainlink-common/pkg/chipingress
 	click chainlink-common/pkg/chipingress href "https://github.com/smartcontractkit/chainlink-common"
-	chainlink-common/pkg/monitoring
+	chainlink-common/pkg/monitoring --> chainlink-common
 	click chainlink-common/pkg/monitoring href "https://github.com/smartcontractkit/chainlink-common"
 	chainlink-deployments-framework --> ccip-owner-contracts
 	chainlink-deployments-framework --> chainlink-ccip/chains/evm
@@ -177,9 +177,10 @@ flowchart LR
 	click chainlink-evm href "https://github.com/smartcontractkit/chainlink-evm"
 	chainlink-evm/gethwrappers
 	click chainlink-evm/gethwrappers href "https://github.com/smartcontractkit/chainlink-evm"
-	chainlink-framework/chains
+	chainlink-framework/chains --> chainlink-common
+	chainlink-framework/chains --> chainlink-framework/multinode
 	click chainlink-framework/chains href "https://github.com/smartcontractkit/chainlink-framework"
-	chainlink-framework/metrics --> chainlink-common
+	chainlink-framework/metrics
 	click chainlink-framework/metrics href "https://github.com/smartcontractkit/chainlink-framework"
 	chainlink-framework/multinode
 	click chainlink-framework/multinode href "https://github.com/smartcontractkit/chainlink-framework"
@@ -217,13 +218,14 @@ flowchart LR
 	click chainlink-protos/svr href "https://github.com/smartcontractkit/chainlink-protos"
 	chainlink-protos/workflows/go
 	click chainlink-protos/workflows/go href "https://github.com/smartcontractkit/chainlink-protos"
-	chainlink-sui --> chainlink-aptos
 	chainlink-sui --> chainlink-ccip
+	chainlink-sui --> chainlink-common/pkg/monitoring
+	chainlink-sui --> chainlink-framework/chains
 	chainlink-sui --> chainlink-sui/codec
 	click chainlink-sui href "https://github.com/smartcontractkit/chainlink-sui"
-	chainlink-sui/codec --> chainlink-aptos/codec
+	chainlink-sui/codec --> chainlink-common
 	click chainlink-sui/codec href "https://github.com/smartcontractkit/chainlink-sui"
-	chainlink-sui/deployment
+	chainlink-sui/deployment --> mcms
 	click chainlink-sui/deployment href "https://github.com/smartcontractkit/chainlink-sui"
 	chainlink-sui/integration-tests --> chainlink-sui/deployment
 	click chainlink-sui/integration-tests href "https://github.com/smartcontractkit/chainlink-sui"
@@ -258,6 +260,7 @@ flowchart LR
 	click grpc-proxy href "https://github.com/smartcontractkit/grpc-proxy"
 	libocr --> go-sumtype2
 	click libocr href "https://github.com/smartcontractkit/libocr"
+	mcms --> chainlink-aptos
 	mcms --> chainlink-canton
 	mcms --> chainlink-ccip/chains/solana
 	mcms --> chainlink-deployments-framework
