@@ -1,6 +1,6 @@
 module list_operations
 
-go 1.27.4
+go 1.27.5
 
 replace github.com/fbsobreira/gotron-sdk => github.com/smartcontractkit/chainlink-tron/relayer/gotron-sdk v0.0.4
 

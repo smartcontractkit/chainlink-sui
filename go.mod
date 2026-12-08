@@ -1,6 +1,6 @@
 module github.com/smartcontractkit/chainlink-sui
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/aptos-labs/aptos-go-sdk v1.13.0

@@ -1,6 +1,6 @@
 module github.com/smartcontractkit/chainlink-sui/integration-tests
 
-go 1.27.4
+go 1.27.5
 
 replace github.com/smartcontractkit/chainlink-sui => ../
 

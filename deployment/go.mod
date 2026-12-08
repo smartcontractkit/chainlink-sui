@@ -1,6 +1,6 @@
 module github.com/smartcontractkit/chainlink-sui/deployment
 
-go 1.27.4
+go 1.27.5
 
 // Coming from chainlink-deployments-framework
 replace github.com/fbsobreira/gotron-sdk => github.com/smartcontractkit/chainlink-tron/relayer/gotron-sdk v0.0.4
