@@ -2,7 +2,21 @@
   stdenv,
   pkgs,
   lib,
-}:
+}: let
+  # Pin golangci-lint explicitly instead of taking whatever the locked nixpkgs ships.
+  # To bump: set version, replace both hashes with lib.fakeHash, run `nix develop`, and copy the
+  # "got:" hashes from the errors (src first, then vendorHash).
+  golangci-lint = pkgs.golangci-lint.overrideAttrs (finalAttrs: _: {
+    version = "2.15.0";
+    src = pkgs.fetchFromGitHub {
+      owner = "golangci";
+      repo = "golangci-lint";
+      tag = "v${finalAttrs.version}";
+      hash = "sha256-m9PoJHescRuT9DiKsb6LL+lQlc7RKAWDiRyf8pNMffA=";
+    };
+    vendorHash = "sha256-gWbhZc/BJwuiwyTMaR1ShEBI1lo0bGLCXsdj5n91baw=";
+  });
+in
 (pkgs.pkgs.mkShell {
   buildInputs = with pkgs;
     [
