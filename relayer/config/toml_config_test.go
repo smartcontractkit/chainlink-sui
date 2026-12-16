@@ -45,3 +45,21 @@ func TestTOMLConfigValidateConfig_RejectsNodeWithoutGrpc(t *testing.T) {
 	assert.Contains(t, msg, "GrpcTarget: missing")
 	assert.Contains(t, msg, `(node "2_primary_rpcProxy_0")`)
 }
+
+func TestNewDecodedTOMLConfig_ErrorDoesNotEchoConfig(t *testing.T) {
+	t.Parallel()
+
+	raw := `ChainID = '1'
+UnknownField = 'x'
+
+[[Nodes]]
+Name = 'primary'
+URL = 'https://user:SECRETPW@node.example.com/v2/SECRETKEY?apikey=SECRETQUERY'
+GrpcToken = 'SECRETTOKEN'
+`
+	_, err := NewDecodedTOMLConfig(raw)
+	require.Error(t, err)
+	for _, secret := range []string{"SECRETPW", "SECRETKEY", "SECRETQUERY", "SECRETTOKEN", "node.example.com"} {
+		require.NotContains(t, err.Error(), secret)
+	}
+}
