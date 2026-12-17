@@ -24,7 +24,7 @@ func NewDecodedTOMLConfig(rawConfig string) (*TOMLConfig, error) {
 
 	var cfg TOMLConfig
 	if err := d.Decode(&cfg); err != nil {
-		return &TOMLConfig{}, fmt.Errorf("failed to decode config toml: %w:\n\t%s", err, rawConfig)
+		return &TOMLConfig{}, fmt.Errorf("failed to decode config toml: %w", err)
 	}
 
 	if err := cfg.ValidateConfig(); err != nil {

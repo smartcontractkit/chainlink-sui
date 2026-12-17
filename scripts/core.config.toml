@@ -31,9 +31,8 @@ NetworkNameFull = "sui-localnet" # optional, CLL naming convention
 [[Sui.Nodes]]
 Name = 'sui-node-1'
 URL = 'http://localhost:9000'  # For local development
-SolidityURL = 'http://localhost:9000'
 GrpcTarget = 'localhost:9000'  # gRPC endpoint (host:port); required for checkpoint-based indexing
-GrpcToken = 'test'             # gRPC auth token; gRPC is only enabled when both target and token are set
+GrpcToken = 'test'             # PLACEHOLDER for local dev only; inject real tokens from secrets, never commit them. gRPC is only enabled when both target and token are set
 
 [Sui.TransactionManager]
 BroadcastChanSize = 100
