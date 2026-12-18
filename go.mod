@@ -17,7 +17,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v5 v5.3.1
 	github.com/smacker/go-tree-sitter v0.0.0-20240827094217-dd81d9e9be82
 	github.com/smartcontractkit/chainlink-ccip v0.1.1-solana.0.20260624154507-ea7ff77a0ddb
-	github.com/smartcontractkit/chainlink-common v0.11.2-0.20261207130604-4e0263244506
+	github.com/smartcontractkit/chainlink-common v0.11.2-0.20261217224233-7b3933c37528
 	github.com/smartcontractkit/chainlink-common/pkg/monitoring v0.0.0-20261207130604-4e0263244506
 	github.com/smartcontractkit/chainlink-framework/chains v0.0.0-20261207130616-9e98eb7c9d7d
 	github.com/smartcontractkit/chainlink-sui/codec v0.0.0-20261116031806-ce402269032c
