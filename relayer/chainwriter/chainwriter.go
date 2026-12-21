@@ -30,7 +30,7 @@ type SuiChainWriter struct {
 	config     sui.ChainWriterConfig
 	simulate   bool
 	ptbFactory *ptb.PTBConstructor
-	services.StateMachine
+	services.Service
 
 	// Health metrics for monitoring (optional). Must be set before Start.
 	healthMetrics *monitor.HealthMetrics
@@ -44,6 +44,7 @@ func NewSuiChainWriter(lggr logger.Logger, txManager txm.TxManager, config sui.C
 		config:     config,
 		simulate:   simulate,
 		ptbFactory: ptb.NewPTBConstructor(config, suiClient, lggr),
+		Service:    services.New(ServiceName, lggr),
 	}, nil
 }
 
@@ -171,37 +172,6 @@ func (s *SuiChainWriter) GetTransactionStatus(ctx context.Context, transactionID
 
 func (s *SuiChainWriter) GetEstimateFee(ctx context.Context, contractName string, method string, args any, transactionID string, meta *commonTypes.TxMeta, _ *big.Int) (commonTypes.EstimateFee, error) {
 	return commonTypes.EstimateFee{}, errors.New("GetEstimateFee not implemented")
-}
-
-// Close implements types.ContractWriter.
-func (s *SuiChainWriter) Close() error {
-	return s.StopOnce(ServiceName, func() error {
-		s.lggr.Infow("Stopping SuiChainWriter")
-		return nil
-	})
-}
-
-// HealthReport implements types.ContractWriter.
-func (s *SuiChainWriter) HealthReport() map[string]error {
-	return map[string]error{s.Name(): s.Healthy()}
-}
-
-// Name implements types.ContractWriter.
-func (s *SuiChainWriter) Name() string {
-	return s.lggr.Name()
-}
-
-// Ready implements types.ContractWriter.
-func (s *SuiChainWriter) Ready() error {
-	return s.StateMachine.Ready()
-}
-
-// Start implements types.ContractWriter.
-func (s *SuiChainWriter) Start(ctx context.Context) error {
-	return s.StartOnce(ServiceName, func() error {
-		s.lggr.Infow("Starting SuiChainWriter")
-		return nil
-	})
 }
 
 // SetHealthMetrics sets the health metrics instance for the chain writer.

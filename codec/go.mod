@@ -6,7 +6,7 @@ require (
 	github.com/aptos-labs/aptos-go-sdk v1.13.0
 	github.com/block-vision/sui-go-sdk v1.2.1
 	github.com/mitchellh/mapstructure v1.5.1-0.20220423185008-bf980b35cac4
-	github.com/smartcontractkit/chainlink-common v0.11.2-0.20261207130604-4e0263244506
+	github.com/smartcontractkit/chainlink-common v0.12.2
 	github.com/stretchr/testify v1.12.1
 )
 
