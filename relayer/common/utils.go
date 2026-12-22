@@ -189,8 +189,11 @@ func ConvertMapKeysToCamelCaseWithPath(input any, path string) any {
 // converting addresses like `0x2` to the full `0x0000000000000000000000000000000000000000000000000000000000000002`.
 func NormalizeTo32Bytes(address string) []byte {
 	addressHex := address
-	if strings.HasPrefix(address, "0x") {
+	if strings.HasPrefix(address, "0x") || strings.HasPrefix(address, "0X") {
 		addressHex = address[2:]
+	}
+	if len(addressHex)%2 == 1 {
+		addressHex = "0" + addressHex
 	}
 	addressBytesFull, _ := hex.DecodeString(addressHex)
 	addressBytes := addressBytesFull
