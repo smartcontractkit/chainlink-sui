@@ -25,7 +25,7 @@ func main() {
 	s := loop.MustNewStartedServer(loggerName)
 	defer s.Stop()
 
-	p := &pluginRelayer{Logger: s.Logger, db: s.DataSource, lgr: s.Logger}
+	p := &pluginRelayer{Logger: s.Logger, db: s.DataSource, lgr: s.Logger, beholderClient: s.BeholderClient()}
 	defer s.Logger.ErrorIfFn(p.Close, "Failed to close")
 
 	s.MustRegister(p)
@@ -49,8 +49,9 @@ func main() {
 
 type pluginRelayer struct {
 	loop.Plugin
-	db  sqlutil.DataSource
-	lgr logger.Logger
+	db             sqlutil.DataSource
+	lgr            logger.Logger
+	beholderClient *beholder.Client
 }
 
 var _ loop.PluginRelayer = &pluginRelayer{}
@@ -74,7 +75,7 @@ func (c *pluginRelayer) NewRelayer(ctx context.Context, rawConfig string, keysto
 	}
 	emitter := loop.NewPluginRelayerConfigEmitter(
 		c.Logger,
-		beholder.GetClient().Config.AuthPublicKeyHex,
+		c.beholderClient.Config.AuthPublicKeyHex,
 		chainID,
 		rawNodes,
 	)
