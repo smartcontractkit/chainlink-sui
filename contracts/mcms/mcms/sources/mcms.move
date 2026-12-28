@@ -759,6 +759,48 @@ public fun mcms_dispatch_to_deployer(
     }
 }
 
+public fun mcms_dispatch_bind_upgrade_cap_original(
+    registry: &mut Registry,
+    deployer_state: &mut DeployerState,
+    executing_callback_params: ExecutingCallbackParams,
+) {
+    let (target, module_name, function_name, data) = mcms_registry::get_callback_params_from_mcms(
+        registry,
+        executing_callback_params,
+    );
+
+    assert!(target == mcms_registry::get_multisig_address(), EUnknownMCMSModule);
+    assert!(*module_name.as_bytes() == b"mcms_deployer", EUnknownMCMSDeployerModuleFunction);
+    assert!(
+        *function_name.as_bytes() == b"bind_upgrade_cap_original",
+        EUnknownMCMSDeployerModuleFunction,
+    );
+
+    let registry: &Registry = registry;
+    let owner_cap = mcms_registry::borrow_owner_cap(registry);
+    let mut stream = bcs_stream::new(data);
+    bcs_stream::validate_obj_addrs(
+        vector[
+            object::id_address(owner_cap),
+            object::id_address(deployer_state),
+            object::id_address(registry),
+        ],
+        &mut stream,
+    );
+
+    let package_address = bcs_stream::deserialize_address(&mut stream);
+    let original_package_address = bcs_stream::deserialize_address(&mut stream);
+    bcs_stream::assert_is_consumed(&stream);
+
+    mcms_deployer::bind_upgrade_cap_original(
+        owner_cap,
+        deployer_state,
+        registry,
+        package_address,
+        original_package_address,
+    );
+}
+
 public fun mcms_dispatch_to_registry(
     registry: &mut Registry,
     executing_callback_params: ExecutingCallbackParams,
